@@ -50,6 +50,15 @@ namespace Snakelet
         public bool TryGet(object key, out object value) { return values.TryGetValue(Key(key), out value); }
         public bool Remove(object key) { return values.Remove(Key(key)); }
 
+        internal Table KeySnapshot()
+        {
+            var keys = new Table();
+            double index = 0;
+            foreach (object key in values.Keys)
+                keys.values.Add(index++, key);
+            return keys;
+        }
+
         private static object Key(object key)
         {
             key = Vm.Normalize(key);
@@ -83,6 +92,19 @@ namespace Snakelet
             this.output = output;
             globals.Add("print", new NativeFunction(Print));
             globals.Add("len", new NativeFunction(Length));
+            globals.Add("keys", new NativeFunction(Keys));
+            globals.Add("str", UnaryBuiltin(value => value is double && (double)value == 0 ? "0" : Format(value)));
+            globals.Add("number", UnaryBuiltin(ParseNumber));
+            globals.Add("type", UnaryBuiltin(TypeName));
+            globals.Add("min", new NativeFunction((vm, values) => Extremum(values, true)));
+            globals.Add("max", new NativeFunction((vm, values) => Extremum(values, false)));
+            AddUnaryMath("abs", Math.Abs);
+            AddUnaryMath("floor", Math.Floor);
+            AddUnaryMath("ceil", Math.Ceiling);
+            AddUnaryMath("sqrt", SquareRoot);
+            AddUnaryMath("sin", Math.Sin);
+            AddUnaryMath("cos", Math.Cos);
+            globals.Add("atan2", new NativeFunction(Atan2));
         }
 
         public object GetGlobal(string name)
@@ -189,7 +211,109 @@ namespace Snakelet
         {
             if (values.Length != 1)
                 throw new ScriptException(ErrorKind.TypeError, "len expects one argument");
-            return (double)RequireTable(values[0]).Count;
+            var text = values[0] as string;
+            if (text != null)
+            {
+                int length = text.Length;
+                for (int i = 0; i < text.Length - 1; ++i)
+                {
+                    if (char.IsSurrogatePair(text, i))
+                    {
+                        --length;
+                        ++i;
+                    }
+                }
+                return (double)length;
+            }
+            var table = values[0] as Table;
+            if (table != null)
+                return (double)table.Count;
+            throw new ScriptException(ErrorKind.TypeError, "len expects a string or table");
+        }
+
+        private static object Keys(Vm vm, object[] values)
+        {
+            if (values.Length != 1)
+                throw new ScriptException(ErrorKind.TypeError, "keys expects one argument");
+            return RequireTable(values[0]).KeySnapshot();
+        }
+
+        private void AddUnaryMath(string name, Func<double, double> operation)
+        {
+            globals.Add(name, new NativeFunction((vm, values) =>
+            {
+                if (values.Length != 1)
+                    throw new ScriptException(ErrorKind.TypeError, "Expected one number");
+                return operation(Number(values[0]));
+            }));
+        }
+
+        private static NativeFunction UnaryBuiltin(Func<object, object> operation)
+        {
+            return (vm, values) =>
+            {
+                if (values.Length != 1)
+                    throw new ScriptException(ErrorKind.TypeError, "Expected one argument");
+                return operation(values[0]);
+            };
+        }
+
+        private static object ParseNumber(object value)
+        {
+            if (value is double)
+                return value;
+            var text = value as string;
+            if (text == null)
+                throw new ScriptException(ErrorKind.TypeError, "number expects a string or number");
+            const NumberStyles style = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite |
+                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+            double number;
+            // Some .NET versions accept a trailing NUL in numeric text.
+            if (text.IndexOf('\0') >= 0 ||
+                !double.TryParse(text, style, CultureInfo.InvariantCulture, out number) ||
+                double.IsInfinity(number) || double.IsNaN(number))
+                throw new ScriptException(ErrorKind.ValueError, "Invalid number text");
+            return number;
+        }
+
+        private static object TypeName(object value)
+        {
+            if (value == null) return "none";
+            if (value is bool) return "boolean";
+            if (value is double) return "number";
+            if (value is string) return "string";
+            if (value is Table) return "table";
+            if (value is HostHandle) return "handle";
+            return "function";
+        }
+
+        private static double Extremum(object[] values, bool minimum)
+        {
+            if (values.Length < 2)
+                throw new ScriptException(ErrorKind.TypeError, "Expected at least two numbers");
+            double result = Number(values[0]);
+            for (int i = 1; i < values.Length; ++i)
+            {
+                double value = Number(values[i]);
+                if (minimum ? value < result : value > result)
+                    result = value;
+            }
+            return result;
+        }
+
+        private static double SquareRoot(double value)
+        {
+            if (value < 0)
+                throw new ScriptException(ErrorKind.ValueError, "sqrt expects a non-negative number");
+            return Math.Sqrt(value);
+        }
+
+        private static object Atan2(Vm vm, object[] values)
+        {
+            if (values.Length != 2)
+                throw new ScriptException(ErrorKind.TypeError, "atan2 expects two numbers");
+            double y = Number(values[0]), x = Number(values[1]);
+            return y == 0 && x == 0 ? 0 : Math.Atan2(y, x);
         }
 
         private static string Format(object value)
@@ -461,6 +585,8 @@ namespace Snakelet
                 case "in": return RequireTable(right).Contains(left);
                 case "not in": return !RequireTable(right).Contains(left);
             }
+            if (op == "+" && left is string && right is string)
+                return (string)left + (string)right;
             double a = Number(left), b = Number(right);
             switch (op)
             {

@@ -20,6 +20,39 @@ Transform. It runs the script once during `Awake`. It calls `start()` in
 `Start`, and passes elapsed seconds to `update(dt)`, `fixed_update(dt)`,
 and `late_update(dt)` if the script defines them.
 
+### Swap scripts during Play Mode
+
+Change the component’s **Script** field in the Inspector. The new asset
+loads on the next `Update`. In the Editor, changes to the same asset also
+reload once Unity imports the edited text. When the component is disabled,
+it checks for changes on the first `Update` after it is enabled again.
+
+From C# on Unity’s main thread, call `behaviour.ReloadScript(newAsset)` to
+swap immediately or `behaviour.ReloadScript()` to rerun the assigned asset.
+Both return `true` on success. Pass `null` or clear the **Script** field to
+stop the current script.
+
+Reload stops the current VM and releases its event subscriptions before
+running the replacement in a fresh VM. Top-level code runs first, then
+`start()` runs once for the new script. If loading or `start()` fails,
+the replacement VM is released too. The component stays idle until a
+later reload, and the Unity Console reports the error. Changes the
+replacement already made to Unity objects still take effect.
+
+### React to an active scene change
+
+Define `on_scene_change(previous, current)` to receive the old and new Unity
+Scene handles while the component is enabled.
+
+```text
+def on_scene_change(previous, current):
+    print("Active scene:", unity.get(current, "name"))
+```
+
+An additive scene load triggers this hook when it changes the active
+scene. To receive changes across scene loads that would destroy your
+GameObject, keep the object alive with `DontDestroyOnLoad`. [Unity’s active scene event](https://docs.unity3d.com/2022.3/Documentation/ScriptReference/SceneManagement.SceneManager-activeSceneChanged.html)
+
 ### Use the bridge from your own C# code
 
 Create `new UnityBindings(vm)` before evaluating a script. Use the same VM
@@ -80,8 +113,9 @@ such as `Span<T>`, ref returns, and arbitrary delegate signatures are outside
 this bridge. Script callbacks can bind to void delegates with zero to four
 ordinary arguments. Use a small C# binding for APIs that need other shapes.
 
-The Play Mode tests cover movement, reflection calls, value types, generic
-methods, `out` values, and both subscription forms. For players with managed
+The Play Mode tests cover movement, hot reload, active scene changes,
+reflection calls, value types, generic methods, `out` values, and both
+subscription forms. For players with managed
 stripping, preserve the methods a script will call with `link.xml` or
 `[Preserve]`. For IL2CPP, test the player on the intended target. Generic
 methods and callback adapters invoked only through reflection can need

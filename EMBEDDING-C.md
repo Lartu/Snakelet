@@ -16,8 +16,13 @@ Try the [small command-line host](examples/run-snakelet.c) from this folder.
 
 ```sh
 cc -std=c89 -pedantic-errors examples/run-snakelet.c -lm -o run-snakelet
-./run-snakelet snakelet.txt
+./run-snakelet examples/table-keys.txt
 ```
+
+For a persistent command-line prompt, build `snek.c` instead. It embeds the
+same header. `snakelet_eval_interactive` keeps top-level locals across
+entries and prints expression results other than `None`. Use ordinary
+evaluation for script files.
 
 ## Run a script
 

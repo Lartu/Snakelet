@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Snakelet
 {
@@ -6,70 +7,224 @@ namespace Snakelet
     public sealed class SnakeletBehaviour : MonoBehaviour
     {
         [SerializeField] private TextAsset script = null;
-        private Vm vm;
-        private UnityBindings bindings;
-        private object update, fixedUpdate, lateUpdate;
-        private bool faulted;
+        private ScriptInstance active;
+        // Remember failed attempts too, so a broken asset is tried once per change.
+        private TextAsset attemptedAsset;
+        private bool started, reloading, destroyed, listeningForSceneChanges;
+        private int callbackDepth;
 
-        private void Awake()
+#if UNITY_EDITOR
+        private string attemptedSource;
+        private bool checkSource;
+#endif
+
+        private sealed class ScriptInstance
         {
-            if (script == null) return;
-            vm = new Vm(message => Debug.Log(message, this));
-            bindings = new UnityBindings(vm);
-            vm.SetGlobal("self", new HostHandle(gameObject));
-            vm.SetGlobal("transform", new HostHandle(transform));
-            try
+            internal readonly Vm Vm;
+            internal readonly UnityBindings Bindings;
+            internal readonly string Name;
+            internal object Start, Update, FixedUpdate, LateUpdate, SceneChange;
+
+            internal ScriptInstance(Vm vm, string name)
             {
-                vm.Evaluate(script.text, script.name);
-                update = FindCallback("update");
-                fixedUpdate = FindCallback("fixed_update");
-                lateUpdate = FindCallback("late_update");
+                Vm = vm;
+                Bindings = new UnityBindings(vm);
+                Name = name;
             }
-            catch (ScriptException error) { Report(error); }
+
+            internal object FindCallback(string name)
+            {
+                object callback;
+                if (!Vm.TryGetGlobal(name, out callback)) return null;
+                if (!Vm.IsFunction(callback))
+                    throw new ScriptException(ErrorKind.TypeError, name + " must be a function");
+                return callback;
+            }
         }
+
+        private void Awake() { CheckForScriptChange(); }
+
+        private void OnEnable()
+        {
+            RefreshSceneSubscription();
+#if UNITY_EDITOR
+            checkSource = true;
+            SnakeletAssetPostprocessor.AssetsChanged += CheckSourceOnNextUpdate;
+#endif
+        }
+
+        private void OnDisable()
+        {
+            RefreshSceneSubscription();
+#if UNITY_EDITOR
+            SnakeletAssetPostprocessor.AssetsChanged -= CheckSourceOnNextUpdate;
+#endif
+        }
+
+#if UNITY_EDITOR
+        private void CheckSourceOnNextUpdate() { checkSource = true; }
+#endif
 
         private void Start()
         {
-            if (vm == null || faulted) return;
-            try { Invoke(FindCallback("start")); }
-            catch (ScriptException error) { Report(error); }
+            CheckForScriptChange();
+            started = true;
+            if (active != null) Invoke(active.Start);
+            RefreshSceneSubscription();
         }
 
-        private object FindCallback(string name)
+        /// <summary>Reevaluates the assigned TextAsset in a fresh VM during Play Mode.</summary>
+        public bool ReloadScript() { return ReloadScript(script); }
+
+        /// <summary>Stops the current script, then loads the replacement if one is supplied.</summary>
+        public bool ReloadScript(TextAsset replacement)
         {
-            object callback;
-            if (!vm.TryGetGlobal(name, out callback)) return null;
-            if (!vm.IsFunction(callback))
-                throw new ScriptException(ErrorKind.TypeError, name + " must be a function");
-            return callback;
+            if (!Application.isPlaying || destroyed || reloading || callbackDepth != 0)
+                return false;
+            script = replacement;
+            return LoadScript(replacement, replacement == null ? null : replacement.text);
         }
 
-        private void Update() { Invoke(update, Time.deltaTime); }
-        private void FixedUpdate() { Invoke(fixedUpdate, Time.fixedDeltaTime); }
-        private void LateUpdate() { Invoke(lateUpdate, Time.deltaTime); }
+        private void CheckForScriptChange()
+        {
+            if (reloading || destroyed || callbackDepth != 0) return;
+            var requested = script == null ? null : script;
+            if (!ReferenceEquals(requested, attemptedAsset))
+            {
+                LoadScript(requested, requested == null ? null : requested.text);
+                return;
+            }
+#if UNITY_EDITOR
+            if (!checkSource) return;
+            checkSource = false;
+            if (requested != null)
+            {
+                string source = requested.text;
+                if (source != attemptedSource) LoadScript(requested, source);
+            }
+#endif
+        }
+
+        private bool LoadScript(TextAsset asset, string source)
+        {
+            attemptedAsset = asset == null ? null : asset;
+#if UNITY_EDITOR
+            attemptedSource = source;
+            checkSource = false;
+#endif
+            ScriptInstance candidate = null;
+            reloading = true;
+            string name = asset == null ? null : asset.name;
+            try
+            {
+                ReleaseScript();
+                if (asset != null)
+                {
+                    candidate = new ScriptInstance(new Vm(message => Debug.Log(message, this)), name);
+                    candidate.Vm.SetGlobal("self", new HostHandle(gameObject));
+                    candidate.Vm.SetGlobal("transform", new HostHandle(transform));
+                    candidate.Vm.Evaluate(source, name);
+                    candidate.Start = candidate.FindCallback("start");
+                    candidate.Update = candidate.FindCallback("update");
+                    candidate.FixedUpdate = candidate.FindCallback("fixed_update");
+                    candidate.LateUpdate = candidate.FindCallback("late_update");
+                    candidate.SceneChange = candidate.FindCallback("on_scene_change");
+                    if (started && candidate.Start != null) candidate.Vm.Call(candidate.Start);
+                }
+                if (destroyed) return false;
+                active = candidate;
+                candidate = null;
+                RefreshSceneSubscription();
+                return true;
+            }
+            catch (ScriptException error)
+            {
+                Report(error, name);
+                return false;
+            }
+            finally
+            {
+                if (candidate != null) candidate.Bindings.Dispose();
+                reloading = false;
+            }
+        }
+
+        private void Update()
+        {
+            CheckForScriptChange();
+            if (active != null && active.Update != null) Invoke(active.Update, Time.deltaTime);
+        }
+
+        private void FixedUpdate()
+        {
+            if (active != null && active.FixedUpdate != null) Invoke(active.FixedUpdate, Time.fixedDeltaTime);
+        }
+
+        private void LateUpdate()
+        {
+            if (active != null && active.LateUpdate != null) Invoke(active.LateUpdate, Time.deltaTime);
+        }
+
+        private void RefreshSceneSubscription()
+        {
+            bool listen = isActiveAndEnabled && active != null && active.SceneChange != null;
+            if (listen == listeningForSceneChanges) return;
+            if (listen) SceneManager.activeSceneChanged += OnActiveSceneChanged;
+            else SceneManager.activeSceneChanged -= OnActiveSceneChanged;
+            listeningForSceneChanges = listen;
+        }
+
+        private void OnActiveSceneChanged(Scene previous, Scene current)
+        {
+            if (listeningForSceneChanges && isActiveAndEnabled && !reloading && active != null)
+                Invoke(active.SceneChange, new HostHandle(previous), new HostHandle(current));
+        }
 
         private void Invoke(object callback, params object[] args)
         {
-            if (faulted || callback == null) return;
-            try { vm.Call(callback, args); }
-            catch (ScriptException error) { Report(error); }
+            if (reloading || active == null || callback == null) return;
+            ScriptInstance instance = active;
+            ++callbackDepth;
+            try { instance.Vm.Call(callback, args); }
+            catch (ScriptException error)
+            {
+                Report(error, instance.Name);
+                ReleaseScript();
+            }
+            finally { --callbackDepth; }
         }
 
-        private void Report(ScriptException error)
+        private void Report(ScriptException error, string name)
         {
-            faulted = true;
-            Debug.LogError(string.Format("{0}:{1}: {2}: {3}", error.ScriptName,
+            Debug.LogError(string.Format("{0}:{1}: {2}: {3}", error.ScriptName ?? name,
                                          error.Line, error.Kind, error.Message), this);
-            if (bindings != null) bindings.Dispose();
-            enabled = false;
+        }
+
+        private void ReleaseScript()
+        {
+            var previous = active;
+            active = null;
+            RefreshSceneSubscription();
+            if (previous != null) previous.Bindings.Dispose();
         }
 
         private void OnDestroy()
         {
-            if (bindings != null) bindings.Dispose();
-            bindings = null;
-            update = fixedUpdate = lateUpdate = null;
-            vm = null;
+            destroyed = true;
+            ReleaseScript();
         }
     }
+
+#if UNITY_EDITOR
+    internal sealed class SnakeletAssetPostprocessor : UnityEditor.AssetPostprocessor
+    {
+        internal static event System.Action AssetsChanged;
+
+        private static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved,
+                                                   string[] movedFrom)
+        {
+            AssetsChanged?.Invoke();
+        }
+    }
+#endif
 }

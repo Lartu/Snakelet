@@ -4,6 +4,7 @@ using NUnit.Framework;
 using Snakelet;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
 public sealed class SnakeletBridgeEvents
@@ -14,6 +15,160 @@ public sealed class SnakeletBridgeEvents
 
 public sealed class SnakeletUnityBridgeTests
 {
+    private static void SetInspectorScript(SnakeletBehaviour behaviour, TextAsset asset)
+    {
+        typeof(SnakeletBehaviour).GetField("script", BindingFlags.Instance | BindingFlags.NonPublic)
+            .SetValue(behaviour, asset);
+    }
+
+#if UNITY_EDITOR
+    [UnityTest]
+    public IEnumerator ReloadsAnEditedTextAssetInPlace()
+    {
+        string path = "Assets/snakelet-reload-" + System.Guid.NewGuid().ToString("N") + ".txt";
+        var player = new GameObject();
+        var behaviour = player.AddComponent<SnakeletBehaviour>();
+        try
+        {
+            System.IO.File.WriteAllText(path, "unity.set(self, 'name', 'before import')\n");
+            UnityEditor.AssetDatabase.ImportAsset(path, UnityEditor.ImportAssetOptions.ForceSynchronousImport);
+            var asset = UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>(path);
+            Assert.IsTrue(behaviour.ReloadScript(asset));
+            Assert.AreEqual("before import", player.name);
+
+            System.IO.File.WriteAllText(path, "unity.set(self, 'name', 'after import')\n");
+            UnityEditor.AssetDatabase.ImportAsset(path, UnityEditor.ImportAssetOptions.ForceSynchronousImport);
+            for (int i = 0; i < 20 && player.name != "after import"; ++i) yield return null;
+            Assert.AreEqual("after import", player.name);
+        }
+        finally
+        {
+            Object.Destroy(player);
+            UnityEditor.AssetDatabase.DeleteAsset(path);
+        }
+    }
+#endif
+
+    [UnityTest]
+    public IEnumerator FailedReloadStopsBothScriptsAndCanRecover()
+    {
+        var originalScene = SceneManager.GetActiveScene();
+        var reloadScene = SceneManager.CreateScene("Snakelet reload test");
+        var player = new GameObject();
+        var behaviour = player.AddComponent<SnakeletBehaviour>();
+        const string sceneManager = "local scenes = unity.type('UnityEngine.SceneManagement.SceneManager')\n";
+        var first = new TextAsset(sceneManager + "saved = True\n" +
+            "def update(dt):\n    unity.set(self, 'name', 'first update')\n" +
+            "def changed(previous, current):\n    unity.set(self, 'name', 'old listener ran')\n" +
+            "unity.listen(scenes, 'activeSceneChanged', changed)\n");
+        var second = new TextAsset("try:\n    print(saved)\nexcept NameError:\n" +
+            "    unity.set(self, 'name', 'fresh VM')\n" +
+            "def start():\n    unity.set(transform, 'position', unity.new('Vector3', 7, 0, 0))\n");
+        var invalid = new TextAsset(sceneManager +
+            "def changed(previous, current):\n    unity.set(self, 'name', 'failed listener ran')\n" +
+            "def update(dt):\n    unity.set(self, 'name', 'failed update')\n" +
+            "def start():\n" +
+            "    unity.call(scenes, 'SetActiveScene', unity.call(scenes, 'GetSceneByName', 'Snakelet reload test'))\n" +
+            "    unity.listen(scenes, 'activeSceneChanged', changed)\n" +
+            "    raise 'replacement failed'\n") { name = "broken" };
+        try
+        {
+            yield return null;
+            Assert.IsTrue(behaviour.ReloadScript(first));
+            yield return null;
+            yield return null;
+            Assert.AreEqual("first update", player.name);
+
+            LogAssert.Expect(LogType.Error, "broken:9: RuntimeError: replacement failed");
+            SetInspectorScript(behaviour, invalid);
+            player.name = "waiting";
+            yield return null;
+            yield return null;
+            Assert.AreEqual(reloadScene, SceneManager.GetActiveScene());
+            Assert.AreEqual("waiting", player.name);
+            Assert.IsTrue(SceneManager.SetActiveScene(originalScene));
+            Assert.AreEqual("waiting", player.name);
+            Assert.IsTrue(behaviour.enabled);
+
+            SetInspectorScript(behaviour, second);
+            yield return null;
+            yield return null;
+            Assert.AreEqual("fresh VM", player.name);
+            Assert.AreEqual(7, player.transform.position.x);
+
+            player.transform.position = Vector3.zero;
+            Assert.IsTrue(behaviour.ReloadScript());
+            Assert.AreEqual(7, player.transform.position.x);
+            Assert.IsTrue(behaviour.ReloadScript(null));
+            Assert.IsTrue(behaviour.ReloadScript(first));
+            yield return null;
+            yield return null;
+            Assert.AreEqual("first update", player.name);
+            SetInspectorScript(behaviour, null);
+            yield return null;
+            yield return null;
+            player.name = "unloaded";
+            yield return null;
+            yield return null;
+            Assert.AreEqual("unloaded", player.name);
+        }
+        finally
+        {
+            Object.Destroy(player);
+            Object.Destroy(first);
+            Object.Destroy(second);
+            Object.Destroy(invalid);
+            SceneManager.SetActiveScene(originalScene);
+            SceneManager.UnloadSceneAsync(reloadScene);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator SceneHookReceivesBothScenesAndFollowsTheActiveScript()
+    {
+        var original = SceneManager.GetActiveScene();
+        var first = SceneManager.CreateScene("Snakelet first scene");
+        var second = SceneManager.CreateScene("Snakelet second scene");
+        var player = new GameObject("scene watcher");
+        var behaviour = player.AddComponent<SnakeletBehaviour>();
+        var script = new TextAsset("def on_scene_change(previous, current):\n" +
+            "    unity.set(self, 'name', unity.get(previous, 'name'))\n" +
+            "    unity.set(self, 'tag', 'Player')\n" +
+            "    print(unity.get(current, 'name'))\n");
+        var replacement = new TextAsset("def on_scene_change(previous, current):\n" +
+            "    unity.set(self, 'name', unity.get(current, 'name'))\n");
+        try
+        {
+            yield return null;
+            Assert.IsTrue(behaviour.ReloadScript(script));
+            Assert.IsTrue(SceneManager.SetActiveScene(first));
+            Assert.AreEqual(original.name, player.name);
+            Assert.AreEqual("Player", player.tag);
+
+            behaviour.enabled = false;
+            player.name = "paused";
+            Assert.IsTrue(SceneManager.SetActiveScene(second));
+            Assert.AreEqual("paused", player.name);
+            behaviour.enabled = true;
+            Assert.IsTrue(behaviour.ReloadScript(replacement));
+            Assert.IsTrue(SceneManager.SetActiveScene(first));
+            Assert.AreEqual(first.name, player.name);
+
+            Assert.IsTrue(behaviour.ReloadScript(null));
+            Assert.IsTrue(SceneManager.SetActiveScene(second));
+            Assert.AreEqual(first.name, player.name);
+        }
+        finally
+        {
+            Object.Destroy(player);
+            Object.Destroy(script);
+            Object.Destroy(replacement);
+            SceneManager.SetActiveScene(original);
+            SceneManager.UnloadSceneAsync(first);
+            SceneManager.UnloadSceneAsync(second);
+        }
+    }
+
     [UnityTest]
     public IEnumerator ScriptMovesAnObjectAcrossFrames()
     {
@@ -23,8 +178,7 @@ public sealed class SnakeletUnityBridgeTests
         player.transform.position = new Vector3(3, 8, 0);
         player.SetActive(false);
         var behaviour = player.AddComponent<SnakeletBehaviour>();
-        typeof(SnakeletBehaviour).GetField("script", BindingFlags.Instance | BindingFlags.NonPublic)
-            .SetValue(behaviour, asset);
+        SetInspectorScript(behaviour, asset);
         try
         {
             player.SetActive(true);

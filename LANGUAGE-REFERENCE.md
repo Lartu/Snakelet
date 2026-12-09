@@ -26,9 +26,10 @@ starts a comment outside a quoted string. Blank lines and lines with only
 comments can appear anywhere. A line break ends a statement, including
 inside parentheses and square brackets.
 
-Indent the body after `:` with spaces. Lines at the same level must use
-one indentation width. Use four spaces per level if you’re starting a new
-file. Dedent to a previous level to close a block.
+Indent the body after `:` with spaces. A tab in the leading whitespace
+is a syntax error. Each new block can use any greater number of spaces.
+Lines in the same block must have the same indentation, and a dedent must
+match an earlier level. Four spaces per level is a good convention.
 
 ## Values and names
 
@@ -77,7 +78,7 @@ loosest binding.
 | `f(x)`, `t[key]`, `t.field` | Call, index, field access |
 | `-x` | Numeric negation |
 | `*`, `/`, `%` | Multiply, divide, remainder |
-| `+`, `-` | Numeric addition and subtraction |
+| `+`, `-` | Addition and subtraction. `+` also joins two strings |
 | `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in` | Compare or check a table key |
 | `not` | Invert truthiness and return a boolean |
 | `and` | Return the left value if false, otherwise evaluate and return the right |
@@ -90,9 +91,11 @@ right side entirely. Only `False` and `None` count as false. The number
 
 Equality compares strings, numbers, and booleans by value. Tables and
 script functions compare by identity. Values of different types compare
-unequal. Ordering and arithmetic take numbers. Division and remainder by
-zero raise `ZeroDivisionError`. A nonzero remainder has the divisor’s
-sign, so `-3 % 2` is `1`. Snakelet reports a `ValueError` when a numeric
+unequal. Use `"Hello, " + name` to join two strings. Adding a string and
+a number raises `TypeError`. Ordering and other arithmetic take numbers.
+Division and remainder by zero raise `ZeroDivisionError`. A nonzero
+remainder has the divisor’s sign, so `-3 % 2` is `1`. Snakelet reports a
+`ValueError` when a numeric
 operation produces a non-finite result.
 
 ## Tables
@@ -212,7 +215,40 @@ kind, message, and source line when available.
 - `print(value, ...)` writes values separated by spaces and ends the line.
   It accepts zero arguments and returns `None`. The host supplies the
   output destination.
-- `len(table)` returns the number of present keys.
+- `len(value)` counts keys in a table or Unicode code points in a string.
+  `len("你好")` is `2`, and `len("🦕")` is `1`. A letter followed by a
+  separate combining accent counts as two code points.
+- `keys(table)` returns a new table whose values are the original keys,
+  stored at indices `0` through `len(table) - 1`. Keys with `None` values
+  still appear. The order is unspecified. Later edits to the original table
+  leave this snapshot as it was.
+- `str(value)` turns a value into text. Try `"Score: " + str(42)`.
+  Strings stay as they are. Numbers use `.` as the decimal point.
+  Tables, functions, and host handles display as `<table>`, `<function>`,
+  and `<handle>`.
+- `number(value)` leaves a number as it is or reads a number from a
+  string. For example, `number(" -1.5e2 ")` is `-150`. The string can
+  have surrounding whitespace, a sign, a decimal point, and an exponent.
+  Invalid numeric text raises `ValueError`. Other value types raise
+  `TypeError`.
+- `type(value)` returns one of the strings `"none"`, `"boolean"`,
+  `"number"`, `"string"`, `"table"`, `"function"`, or `"handle"`.
+
+Call these math functions by name, as in `floor(player.x)`.
+
+| Function | Result |
+| --- | --- |
+| `min(a, b, ...)` | The smallest of two or more numbers |
+| `max(a, b, ...)` | The largest of two or more numbers |
+| `abs(x)` | The magnitude of `x` |
+| `floor(x)` | The greatest integer at or below `x`. For example, `floor(-1.5)` is `-2` |
+| `ceil(x)` | The smallest integer at or above `x`. For example, `ceil(-1.5)` is `-1` |
+| `sqrt(x)` | The square root of `x`. Negative inputs raise `ValueError` |
+| `sin(angle)`, `cos(angle)` | Sine and cosine of an angle in radians |
+| `atan2(y, x)` | The angle in radians from the positive x-axis to the vector `(x, y)`. Returns `0` when both arguments are zero |
+
+These functions raise `TypeError` if you pass the wrong number of arguments
+or pass a value that isn’t a number.
 
 The first version supports up to 32 function parameters and call
 arguments, 64 nested calls, and 63 nested indentation levels. The C and

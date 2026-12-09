@@ -5,26 +5,24 @@ Python and its tables behave like dictionaries. Explicit `local`
 declarations and Lua-style embedding keep the language small. The host
 supplies the functions and objects the script can work with.
 
-The first milestone is being able to run [the original example](snakelet.txt)
-inside a small C program. It should print the even numbers from `0` to `98`.
-
 The [language reference](LANGUAGE-REFERENCE.md) covers the syntax and
 runtime rules shared by the C and C# implementations. The
 [C guide](EMBEDDING-C.md) and [C# and Unity guide](EMBEDDING-CSHARP.md)
 show how to put Snakelet inside a program of your own.
 
-## Run the first build
+## Run Snakelet in a terminal
 
-From this folder, build the [example C host](examples/run-snakelet.c).
+From this folder, build the [command-line runner](snek.c).
 
 ```sh
-cc -std=c89 -pedantic-errors examples/run-snakelet.c -lm -o run-snakelet
-./run-snakelet snakelet.txt
+cc -std=c89 -pedantic-errors snek.c -lm -o snek
+./snek examples/table-keys.txt
 ```
 
-The host calls `snakelet_run` from [snakelet.h](snakelet.h) with the source
-bytes and an output callback. The runtime supplies `len` and sends `print`
-output to that callback. It returns a status and the source line on error.
+Run `./snek` without a file for the interactive prompt. Globals, top-level
+locals, and functions stay available while the prompt is open. Use a blank
+line to submit a block. `./snek -` reads a script from standard input
+without showing prompts. The runner embeds [snakelet.h](snakelet.h).
 
 This build supports nested functions, locals, expressions, `if` / `else`,
 `while`, counted loops, dictionaries, and `try` / `except` / `finally`.
@@ -58,7 +56,8 @@ print(numbers[len(numbers) - 1])  # 98
   tables, and functions. The literals are `None`, `False`, and `True`.
   `none`, `false`, and `true` are aliases. Names are still case-sensitive.
   Use one number type, a `double`, and give `%` Python’s floor-remainder
-  behavior. Start with arithmetic, comparisons, key membership (`in`, `not in`),
+  behavior. Join strings with `+` and count their Unicode code points with
+  `len`. Use arithmetic, comparisons, key membership (`in`, `not in`),
   and short-circuiting `and`, `or`, and `not`. In a condition, `False`
   and `None` count as false.
   Every other value counts as true, including `0`.
