@@ -1,0 +1,220 @@
+# The Snakelet language
+
+Snakelet is a small scripting language for programs that want to run a bit
+of code of their own. The program running a script is its **host**. The
+host decides what the script can do, such as draw a sprite or change a
+player’s score. The same language runs in the C and C# implementations.
+
+- [First steps](#first-steps)
+- [Values and names](#values-and-names)
+- [Expressions](#expressions)
+- [Tables](#tables)
+- [Decisions and loops](#decisions-and-loops)
+- [Functions](#functions)
+- [Handling errors](#handling-errors)
+- [Built-in functions](#built-in-functions)
+
+## First steps
+
+```text
+local name = "Little dino"
+print("Hello,", name)
+```
+
+A script runs from top to bottom. Write one statement per line. A `#`
+starts a comment outside a quoted string. Blank lines and lines with only
+comments can appear anywhere. A line break ends a statement, including
+inside parentheses and square brackets.
+
+Indent the body after `:` with spaces. Lines at the same level must use
+one indentation width. Use four spaces per level if you’re starting a new
+file. Dedent to a previous level to close a block.
+
+## Values and names
+
+| Value | Examples |
+| --- | --- |
+| Empty value | `None` or `none` |
+| Boolean | `True`, `False`, `true`, `false` |
+| Number | `0`, `25`, `3.5`, `-4` |
+| String | `"Hello"`, `'你好'` |
+| Table | `[]`, `[10, 20]` |
+| Function | A name defined with `def` or a native function supplied by the host |
+| Host handle | An opaque value supplied by the host, such as a sprite |
+
+A number is a double-precision floating-point value. Write digits before
+and after a decimal point. A minus sign negates a number. A string can use
+single or double quotes. Write `\n` for a line break, `\r` for a carriage
+return, `\t` for a tab, and `\\` for a backslash. `\'` and `\"` put quotes
+inside a string.
+
+Names start with an ASCII letter or `_`, then may also contain digits.
+`score` and `Score` are different names. Keywords and literal spellings
+are reserved.
+
+```text
+score = 10
+if True:
+    local score = 99
+    print(score)  # 99
+print(score)      # 10
+```
+
+`local name = expression` makes a new binding for the rest of the current
+block. The right side is evaluated before the new name is available.
+`name = expression` changes the nearest visible local with that name, or
+writes a global when there’s no local. Reading an undefined name raises
+`NameError`. Globals belong to the VM, so a host can run another script
+in the same VM and still see them.
+
+## Expressions
+
+Parentheses group expressions. The following table goes from tightest to
+loosest binding.
+
+| Forms | Meaning |
+| --- | --- |
+| `f(x)`, `t[key]`, `t.field` | Call, index, field access |
+| `-x` | Numeric negation |
+| `*`, `/`, `%` | Multiply, divide, remainder |
+| `+`, `-` | Numeric addition and subtraction |
+| `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in` | Compare or check a table key |
+| `not` | Invert truthiness and return a boolean |
+| `and` | Return the left value if false, otherwise evaluate and return the right |
+| `or` | Return the left value if true, otherwise evaluate and return the right |
+
+Binary operators of equal precedence group left to right. Join comparisons
+with `and`, as in `x > 0 and x < 10`. Both `and` and `or` can skip their
+right side entirely. Only `False` and `None` count as false. The number
+`0`, empty strings, and empty tables count as true.
+
+Equality compares strings, numbers, and booleans by value. Tables and
+script functions compare by identity. Values of different types compare
+unequal. Ordering and arithmetic take numbers. Division and remainder by
+zero raise `ZeroDivisionError`. A nonzero remainder has the divisor’s
+sign, so `-3 % 2` is `1`. Snakelet reports a `ValueError` when a numeric
+operation produces a non-finite result.
+
+## Tables
+
+A table is a dictionary. Square brackets can give it initial entries with
+keys starting at `0`. `["coin", "gem"]` creates keys `0` and `1`.
+
+```text
+local inventory = ["coin"]
+inventory[8] = "gem"
+inventory.quest = None
+print(len(inventory))           # 3
+print("quest" in inventory)     # True
+del inventory["quest"]
+print("quest" not in inventory) # True
+print(inventory[8])              # gem
+```
+
+Use strings or whole numbers from `-9007199254740991` through
+`9007199254740991` as keys. Negative numbers are ordinary keys.
+`t.field` means `t["field"]`. `in` and `not in` check keys. Reading or
+deleting a missing key raises `KeyError`. Assigning `None` keeps the key.
+`len(t)` counts all keys, and `del` leaves the other keys as they were.
+
+When you assign a table to another name, both names see changes to the
+same entries. Passing a table to a function shares it the same way.
+
+## Decisions and loops
+
+```text
+local lives = 2
+if lives > 0:
+    print("Ready!")
+else:
+    print("Game over")
+
+while lives > 0:
+    print(lives)
+    lives = lives - 1
+
+for local i in range(0, 3):
+    print(i)  # 0, then 1, then 2
+```
+
+`if` runs its block when its condition is true. `else` is optional.
+`while` tests before each iteration. The counted loop evaluates its two
+bounds once and counts up by one, stopping before the second bound.
+Bounds must be whole numbers in the same range as integer keys. If the
+start is at or above the stop, the body runs zero times. Each iteration
+has its own local loop variable.
+
+## Functions
+
+```text
+def make_counter(start):
+    local count = start
+    def step(amount):
+        count = count + amount
+        return count
+    return step
+
+local score = make_counter(0)
+print(score(10), score(5))  # 10 15
+```
+
+`def name(parameters):` creates a function. A file-level definition uses
+normal assignment rules. A nested definition declares a local function
+and can call itself. Functions capture the local bindings they can see
+when defined. Those bindings stay alive if the function escapes, and
+later assignments to a captured binding are visible to the function.
+
+Calls take exactly the declared number of arguments. Arguments are
+comma-separated and evaluated left to right. Calls can appear inside
+expressions and can use a function stored in a table or returned by
+another call. Each parameter gets its own local binding. Assigning a
+different value to it leaves the caller’s binding alone.
+
+`return expression` returns one value. A bare `return` or reaching the
+end of the function gives back `None`. At the top level, `return` ends
+the script. The current host evaluation APIs discard that top-level value.
+
+## Handling errors
+
+```text
+local settings = []
+try:
+    print(settings["volume"])
+except KeyError as message:
+    print("Using the default volume.")
+finally:
+    print("Settings checked.")
+```
+
+`try` takes one or more `except` blocks, a `finally` block, or both. The
+first handler matching the error kind runs. A bare `except:` catches any
+script error and goes last. `as name` binds the message string for that
+handler. `finally` runs when the protected body or handler leaves,
+including on return and when an error propagates. A return or error from
+`finally` takes the place of a pending return or error.
+
+| Catchable kind | Example cause |
+| --- | --- |
+| `KeyError` | Reading or deleting an absent key |
+| `TypeError` | Calling a number or adding a string to a number |
+| `NameError` | Reading an undefined name |
+| `ValueError` | Using a fractional range bound |
+| `ZeroDivisionError` | Dividing by zero |
+| `RuntimeError` | `raise "message"` or a runtime failure reported by the host |
+
+Use `raise "message"` to raise a `RuntimeError`. A bare `raise` inside a
+handler passes that error on. Syntax errors and out-of-memory failures go
+straight to the host. An uncaught error also goes to the host, with its
+kind, message, and source line when available.
+
+## Built-in functions
+
+- `print(value, ...)` writes values separated by spaces and ends the line.
+  It accepts zero arguments and returns `None`. The host supplies the
+  output destination.
+- `len(table)` returns the number of present keys.
+
+The first version supports up to 32 function parameters and call
+arguments, 64 nested calls, and 63 nested indentation levels. The C and
+C# runtimes keep private execution formats. Host integration is covered
+in the [C guide](EMBEDDING-C.md) and the [C# guide](EMBEDDING-CSHARP.md).
