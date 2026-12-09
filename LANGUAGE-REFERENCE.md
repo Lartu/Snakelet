@@ -260,6 +260,9 @@ kind, message, and source line when available.
   with `new`. Use `""` as the replacement to remove matches. An empty
   `old` inserts `new` before, between, and after the code points in the
   string. On empty text it inserts `new` once.
+- `trim(text)` removes leading and trailing Unicode whitespace, including
+  spaces, tabs, and line breaks. It keeps whitespace inside the string.
+  For example, `trim("  little dino\n")` returns `"little dino"`.
 - `keys(table)` returns a new table whose values are the original keys,
   stored at indices `0` through `len(table) - 1`. Keys with `None` values
   still appear. The order is unspecified. Later edits to the original table

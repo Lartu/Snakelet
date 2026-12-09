@@ -175,7 +175,7 @@ typedef enum sk_type {
     SK_VALUE_NONE, SK_VALUE_BOOL, SK_VALUE_NUMBER, SK_VALUE_STRING,
     SK_VALUE_TABLE, SK_VALUE_FUNCTION, SK_VALUE_LEN, SK_VALUE_PRINT, SK_VALUE_KEYS,
     SK_VALUE_STR, SK_VALUE_TO_NUMBER, SK_VALUE_TYPE, SK_VALUE_SUBSTR,
-    SK_VALUE_FIND, SK_VALUE_SPLIT, SK_VALUE_JOIN, SK_VALUE_REPLACE,
+    SK_VALUE_FIND, SK_VALUE_SPLIT, SK_VALUE_JOIN, SK_VALUE_REPLACE, SK_VALUE_TRIM,
     SK_VALUE_MIN, SK_VALUE_MAX, SK_VALUE_ABS, SK_VALUE_FLOOR, SK_VALUE_CEIL,
     SK_VALUE_SQRT, SK_VALUE_SIN, SK_VALUE_COS, SK_VALUE_ATAN2,
     SK_VALUE_HANDLE, SK_VALUE_NATIVE
@@ -1782,6 +1782,50 @@ static sk_text sk_require_string(sk_vm *vm, sk_value value, size_t line)
     return value.as.string;
 }
 
+/* Unicode White_Space contains only code points in the first three UTF-8 widths. */
+static int sk_text_space(const unsigned char *bytes, size_t width)
+{
+    unsigned long codepoint = bytes[0];
+    if (width == 1)
+        return codepoint == 0x20 || (codepoint >= 0x09 && codepoint <= 0x0d);
+    if (width == 2)
+        codepoint = ((codepoint & 0x1f) << 6) | (bytes[1] & 0x3f);
+    else if (width == 3)
+        codepoint = ((codepoint & 0x0f) << 12) | ((bytes[1] & 0x3fUL) << 6) | (bytes[2] & 0x3f);
+    else
+        return 0;
+    return codepoint == 0x85 || codepoint == 0xa0 || codepoint == 0x1680 ||
+        (codepoint >= 0x2000 && codepoint <= 0x200a) || codepoint == 0x2028 ||
+        codepoint == 0x2029 || codepoint == 0x202f || codepoint == 0x205f || codepoint == 0x3000;
+}
+
+static sk_value sk_trim_text(sk_vm *vm, const sk_value *arguments, size_t count, size_t line)
+{
+    sk_text text;
+    const unsigned char *bytes;
+    size_t first = 0, last = 0, offset, width;
+    if (count != 1)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "trim expects one argument");
+    text = sk_require_string(vm, arguments[0], line);
+    bytes = (const unsigned char *)text.bytes;
+    while (first < text.length) {
+        width = sk_utf8_width(bytes + first, text.length - first);
+        if (!sk_text_space(bytes + first, width))
+            break;
+        first += width;
+    }
+    if (first == text.length)
+        return sk_string(sk_static_text(""));
+    for (offset = first; offset < text.length; offset += width) {
+        width = sk_utf8_width(bytes + offset, text.length - offset);
+        if (!sk_text_space(bytes + offset, width))
+            last = offset + width;
+    }
+    if (first == 0 && last == text.length)
+        return arguments[0];
+    return sk_string(sk_copy_text(vm, text.bytes + first, last - first));
+}
+
 /* Search at code point boundaries, including the position after the end. */
 static size_t sk_text_find(sk_text text, sk_text needle, size_t offset)
 {
@@ -2397,6 +2441,8 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
         return sk_join_text(vm, arguments, count, line);
     case SK_VALUE_REPLACE:
         return sk_replace_text(vm, arguments, count, line);
+    case SK_VALUE_TRIM:
+        return sk_trim_text(vm, arguments, count, line);
     case SK_VALUE_MIN: case SK_VALUE_MAX:
         return sk_numeric(SK_VALUE_NUMBER, sk_extremum(vm, function.type, arguments, count, line));
     case SK_VALUE_ABS: case SK_VALUE_FLOOR: case SK_VALUE_CEIL:
@@ -2945,7 +2991,7 @@ snakelet_vm *snakelet_open_with_allocator(snakelet_write_fn write, void *context
         {"len", SK_VALUE_LEN}, {"print", SK_VALUE_PRINT}, {"keys", SK_VALUE_KEYS},
         {"str", SK_VALUE_STR}, {"number", SK_VALUE_TO_NUMBER}, {"type", SK_VALUE_TYPE},
         {"substr", SK_VALUE_SUBSTR}, {"find", SK_VALUE_FIND}, {"split", SK_VALUE_SPLIT},
-        {"join", SK_VALUE_JOIN}, {"replace", SK_VALUE_REPLACE},
+        {"join", SK_VALUE_JOIN}, {"replace", SK_VALUE_REPLACE}, {"trim", SK_VALUE_TRIM},
         {"min", SK_VALUE_MIN}, {"max", SK_VALUE_MAX}, {"abs", SK_VALUE_ABS},
         {"floor", SK_VALUE_FLOOR}, {"ceil", SK_VALUE_CEIL}, {"sqrt", SK_VALUE_SQRT},
         {"sin", SK_VALUE_SIN}, {"cos", SK_VALUE_COS}, {"atan2", SK_VALUE_ATAN2}

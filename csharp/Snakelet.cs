@@ -101,6 +101,7 @@ namespace Snakelet
             globals.Add("split", new NativeFunction(SplitText));
             globals.Add("join", new NativeFunction(JoinText));
             globals.Add("replace", new NativeFunction(ReplaceText));
+            globals.Add("trim", UnaryBuiltin(TrimText));
             globals.Add("min", new NativeFunction((vm, values) => Extremum(values, true)));
             globals.Add("max", new NativeFunction((vm, values) => Extremum(values, false)));
             AddUnaryMath("abs", Math.Abs);
@@ -274,6 +275,25 @@ namespace Snakelet
             if (text == null)
                 throw new ScriptException(ErrorKind.TypeError, "Expected a string");
             return text;
+        }
+
+        // Match the Unicode White_Space set used by the C runtime.
+        private static bool TextSpace(char c)
+        {
+            return (c >= 0x09 && c <= 0x0d) || c == 0x20 || c == 0x85 || c == 0xa0 ||
+                c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 ||
+                c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000;
+        }
+
+        private static object TrimText(object value)
+        {
+            string text = RequireString(value);
+            int first = 0, end = text.Length;
+            while (first < end && TextSpace(text[first]))
+                ++first;
+            while (end > first && TextSpace(text[end - 1]))
+                --end;
+            return text.Substring(first, end - first);
         }
 
         private static bool IsCodePointBoundary(string text, int offset)
