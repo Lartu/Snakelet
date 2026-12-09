@@ -73,6 +73,9 @@ valid before using them.
 
 ## Try it in Unity
 
+For scripts that call Unity APIs directly, see the [Unity API bridge](UNITY.md).
+The example below shows how to expose your own functions one at a time.
+
 1. Copy [Snakelet.cs](csharp/Snakelet.cs) and
    [MiniDinoSnakeletDemo.cs](csharp/MiniDinoSnakeletDemo.cs) into `Assets`.
 2. Add the **Mini Dino Snakelet Demo** component to a sprite or another

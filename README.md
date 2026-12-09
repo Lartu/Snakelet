@@ -9,6 +9,8 @@ and tables that work like dictionaries.
 - Use the [C guide](EMBEDDING-C.md) to embed the single C89 header.
 - Use the [C# and Unity guide](EMBEDDING-CSHARP.md) to import the managed
   interpreter and move a sprite with a script.
+- Use the [Unity API bridge](UNITY.md) to call Unity methods and control
+  GameObjects directly from Snakelet.
 - See [Snakelet’s design notes](SNAKELET.md) for how the runtime works.
 
 ## The original MiniDino draft

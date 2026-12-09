@@ -93,6 +93,14 @@ namespace Snakelet
             return value;
         }
 
+        public bool TryGetGlobal(string name, out object value) { return globals.TryGetValue(name, out value); }
+
+        public bool IsFunction(object value)
+        {
+            var closure = value as Closure;
+            return value is NativeFunction || closure != null && closure.Owner == this;
+        }
+
         public void SetGlobal(string name, object value) { globals[name] = Normalize(value); }
 
         public void Evaluate(string source, string name = null)
