@@ -1,3 +1,5 @@
+![](images/snakelet_logo.png)
+
 # Snakelet
 
 Snakelet is a little scripting language you can put inside a C program or a
