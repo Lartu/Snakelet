@@ -77,8 +77,8 @@ For scripts that call Unity APIs directly, see the [Unity API bridge](UNITY.md).
 The example below shows how to expose your own functions one at a time.
 
 1. Copy [Snakelet.cs](csharp/Snakelet.cs) and
-   [MiniDinoSnakeletDemo.cs](csharp/MiniDinoSnakeletDemo.cs) into `Assets`.
-2. Add the **Mini Dino Snakelet Demo** component to a sprite or another
+   [SnakeletSpriteDemo.cs](csharp/SnakeletSpriteDemo.cs) into `Assets`.
+2. Add the **Snakelet Sprite Demo** component to a sprite or another
    GameObject in your scene.
 3. Enter Play Mode. The object moves right at two world units per second.
 4. To try your own script, place it in an `Assets` `.txt` file and drag the

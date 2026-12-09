@@ -2,7 +2,7 @@ using Snakelet;
 using UnityEngine;
 
 // Add this component to a sprite or any GameObject with a Transform.
-public sealed class MiniDinoSnakeletDemo : MonoBehaviour
+public sealed class SnakeletSpriteDemo : MonoBehaviour
 {
     [SerializeField] private TextAsset script = null;
     private Vm vm;
