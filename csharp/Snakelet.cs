@@ -96,6 +96,11 @@ namespace Snakelet
             globals.Add("str", UnaryBuiltin(value => value is double && (double)value == 0 ? "0" : Format(value)));
             globals.Add("number", UnaryBuiltin(ParseNumber));
             globals.Add("type", UnaryBuiltin(TypeName));
+            globals.Add("substr", new NativeFunction(Substring));
+            globals.Add("find", new NativeFunction(FindText));
+            globals.Add("split", new NativeFunction(SplitText));
+            globals.Add("join", new NativeFunction(JoinText));
+            globals.Add("replace", new NativeFunction(ReplaceText));
             globals.Add("min", new NativeFunction((vm, values) => Extremum(values, true)));
             globals.Add("max", new NativeFunction((vm, values) => Extremum(values, false)));
             AddUnaryMath("abs", Math.Abs);
@@ -214,15 +219,9 @@ namespace Snakelet
             var text = values[0] as string;
             if (text != null)
             {
-                int length = text.Length;
-                for (int i = 0; i < text.Length - 1; ++i)
-                {
-                    if (char.IsSurrogatePair(text, i))
-                    {
-                        --length;
-                        ++i;
-                    }
-                }
+                int length = 0;
+                for (int i = 0; i < text.Length; i += CodePointWidth(text, i))
+                    ++length;
                 return (double)length;
             }
             var table = values[0] as Table;
@@ -236,6 +235,159 @@ namespace Snakelet
             if (values.Length != 1)
                 throw new ScriptException(ErrorKind.TypeError, "keys expects one argument");
             return RequireTable(values[0]).KeySnapshot();
+        }
+
+        private static int CodePointWidth(string text, int index)
+        {
+            return char.IsSurrogatePair(text, index) ? 2 : 1;
+        }
+
+        private static int AdvanceText(string text, int offset, double count)
+        {
+            while (offset < text.Length && count > 0)
+            {
+                offset += CodePointWidth(text, offset);
+                --count;
+            }
+            return offset;
+        }
+
+        private static object Substring(Vm vm, object[] values)
+        {
+            if (values.Length != 2 && values.Length != 3)
+                throw new ScriptException(ErrorKind.TypeError, "substr expects two or three arguments");
+            var text = values[0] as string;
+            if (text == null)
+                throw new ScriptException(ErrorKind.TypeError, "substr expects a string");
+            double start = Integer(Number(values[1]));
+            double length = values.Length == 3 ? Integer(Number(values[2])) : 0;
+            if (start < 0 || length < 0)
+                throw new ScriptException(ErrorKind.ValueError, "substr expects non-negative bounds");
+            int first = AdvanceText(text, 0, start);
+            int end = values.Length == 3 ? AdvanceText(text, first, length) : text.Length;
+            return text.Substring(first, end - first);
+        }
+
+        private static string RequireString(object value)
+        {
+            var text = value as string;
+            if (text == null)
+                throw new ScriptException(ErrorKind.TypeError, "Expected a string");
+            return text;
+        }
+
+        private static bool IsCodePointBoundary(string text, int offset)
+        {
+            return offset == 0 || offset == text.Length || !char.IsSurrogatePair(text, offset - 1);
+        }
+
+        private static int FindMatch(string text, string needle, int offset)
+        {
+            int match = text.IndexOf(needle, offset, StringComparison.Ordinal);
+            while (match >= 0)
+            {
+                if (IsCodePointBoundary(text, match) && IsCodePointBoundary(text, match + needle.Length))
+                    return match;
+                match = text.IndexOf(needle, match + 1, StringComparison.Ordinal);
+            }
+            return -1;
+        }
+
+        private static object FindText(Vm vm, object[] values)
+        {
+            if (values.Length != 2 && values.Length != 3)
+                throw new ScriptException(ErrorKind.TypeError, "find expects two or three arguments");
+            string text = RequireString(values[0]), needle = RequireString(values[1]);
+            double start = values.Length == 3 ? Integer(Number(values[2])) : 0;
+            if (start < 0)
+                throw new ScriptException(ErrorKind.ValueError, "find expects a non-negative start");
+            int index = 0, offset = 0;
+            for (; offset < text.Length && index < start; ++index)
+                offset += CodePointWidth(text, offset);
+            if (index < start)
+                return null;
+            int match = FindMatch(text, needle, offset);
+            if (match < 0)
+                return null;
+            for (; offset < match; ++index)
+                offset += CodePointWidth(text, offset);
+            return (double)index;
+        }
+
+        private static object SplitText(Vm vm, object[] values)
+        {
+            if (values.Length != 2 && values.Length != 3)
+                throw new ScriptException(ErrorKind.TypeError, "split expects two or three arguments");
+            string text = RequireString(values[0]), separator = RequireString(values[1]);
+            if (separator.Length == 0)
+                throw new ScriptException(ErrorKind.ValueError, "split separator cannot be empty");
+            double limit = values.Length == 3 ? Integer(Number(values[2])) : -1;
+            if (limit < -1)
+                throw new ScriptException(ErrorKind.ValueError, "maxsplit must be -1 or non-negative");
+            var parts = new Table();
+            int offset = 0, index = 0;
+            while (limit != 0)
+            {
+                int match = FindMatch(text, separator, offset);
+                if (match < 0)
+                    break;
+                parts[(double)index++] = text.Substring(offset, match - offset);
+                offset = match + separator.Length;
+                if (limit > 0)
+                    --limit;
+            }
+            parts[(double)index] = text.Substring(offset);
+            return parts;
+        }
+
+        private static object JoinText(Vm vm, object[] values)
+        {
+            if (values.Length != 2)
+                throw new ScriptException(ErrorKind.TypeError, "join expects two arguments");
+            var table = RequireTable(values[0]);
+            string separator = RequireString(values[1]);
+            var parts = new string[table.Count];
+            for (int i = 0; i < parts.Length; ++i)
+            {
+                if (!table.Contains((double)i))
+                    throw new ScriptException(ErrorKind.KeyError, "join needs consecutive numeric keys from 0");
+            }
+            for (int i = 0; i < parts.Length; ++i)
+                parts[i] = RequireString(table[(double)i]);
+            return string.Join(separator, parts);
+        }
+
+        private static object ReplaceText(Vm vm, object[] values)
+        {
+            if (values.Length != 3)
+                throw new ScriptException(ErrorKind.TypeError, "replace expects three arguments");
+            string text = RequireString(values[0]), old = RequireString(values[1]);
+            string replacement = RequireString(values[2]);
+            if (old == replacement)
+                return text;
+            if (old.Length == 0)
+            {
+                var result = new StringBuilder().Append(replacement);
+                for (int i = 0; i < text.Length;)
+                {
+                    int width = CodePointWidth(text, i);
+                    result.Append(text, i, width).Append(replacement);
+                    i += width;
+                }
+                return result.ToString();
+            }
+            int offset = 0, match = FindMatch(text, old, 0);
+            if (match < 0)
+                return text;
+            var output = new StringBuilder();
+            do
+            {
+                output.Append(text, offset, match - offset).Append(replacement);
+                offset = match + old.Length;
+                match = FindMatch(text, old, offset);
+            }
+            while (match >= 0);
+            return output.Append(text, offset, text.Length - offset).ToString();
         }
 
         private void AddUnaryMath(string name, Func<double, double> operation)
@@ -346,13 +498,15 @@ namespace Snakelet
             internal readonly Statement Definition;
             internal readonly string Source;
             internal readonly Vm Owner;
+            internal readonly object[] Defaults;
             internal Binding Locals;
 
-            internal Closure(Statement definition, string source, Vm owner)
+            internal Closure(Statement definition, string source, Vm owner, object[] defaults)
             {
                 Definition = definition;
                 Source = source;
                 Owner = owner;
+                Defaults = defaults;
             }
         }
 
@@ -397,11 +551,16 @@ namespace Snakelet
                 if (closure.Owner != this)
                     throw new ScriptException(ErrorKind.ValueError, "Function belongs to another VM", source, line);
                 var parameters = closure.Definition.Parameters;
-                if (parameters.Count != arguments.Length)
-                    throw new ScriptException(ErrorKind.TypeError, "Wrong number of arguments", source, line);
+                int required = closure.Definition.Required;
+                if (arguments.Length < required || arguments.Length > parameters.Count)
+                    throw new ScriptException(ErrorKind.TypeError,
+                        arguments.Length < required ? "Too few arguments" : "Too many arguments", source, line);
                 var locals = closure.Locals;
-                for (int i = 0; i < arguments.Length; ++i)
-                    locals = new Binding(parameters[i], arguments[i], locals);
+                for (int i = 0; i < parameters.Count; ++i)
+                {
+                    object value = i < arguments.Length ? arguments[i] : closure.Defaults[i - required];
+                    locals = new Binding(parameters[i], value, locals);
+                }
                 return Execute(closure.Definition.Body, locals, closure.Source, null).Value;
             }
             finally { --callDepth; }
@@ -473,7 +632,14 @@ namespace Snakelet
                             }
                             break;
                         case Stmt.Def:
-                            var closure = new Closure(stmt, source, this);
+                            object[] defaults = null;
+                            if (stmt.DefaultExpressions != null)
+                            {
+                                defaults = new object[stmt.DefaultExpressions.Count];
+                                for (int i = 0; i < defaults.Length; ++i)
+                                    defaults[i] = Eval(stmt.DefaultExpressions[i], locals, source);
+                            }
+                            var closure = new Closure(stmt, source, this, defaults);
                             if (stmt.Nested)
                                 locals = new Binding(stmt.Name, closure, locals);
                             else
@@ -635,6 +801,8 @@ namespace Snakelet
             internal bool Nested;
             internal Expression Target, Value;
             internal List<string> Parameters;
+            internal int Required;
+            internal List<Expression> DefaultExpressions;
             internal List<Statement> Body, Alternate;
             internal List<Handler> Handlers;
         }
@@ -947,6 +1115,18 @@ namespace Snakelet
                         if (stmt.Parameters.Count == MaxArguments || stmt.Parameters.Contains(parameter))
                             throw Syntax(stmt.Line, "Too many or duplicate parameters");
                         stmt.Parameters.Add(parameter);
+                        if (Match("="))
+                        {
+                            if (stmt.DefaultExpressions == null)
+                                stmt.DefaultExpressions = new List<Expression>();
+                            stmt.DefaultExpressions.Add(ParseExpression());
+                        }
+                        else
+                        {
+                            if (stmt.DefaultExpressions != null)
+                                throw Syntax(stmt.Line, "Required parameter follows a default");
+                            ++stmt.Required;
+                        }
                         if (!Match(",")) { Expect(")"); break; }
                         if (Match(")")) break;
                     }

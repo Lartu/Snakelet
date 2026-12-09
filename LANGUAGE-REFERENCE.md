@@ -167,11 +167,27 @@ and can call itself. Functions capture the local bindings they can see
 when defined. Those bindings stay alive if the function escapes, and
 later assignments to a captured binding are visible to the function.
 
-Calls take exactly the declared number of arguments. Arguments are
-comma-separated and evaluated left to right. Calls can appear inside
-expressions and can use a function stored in a table or returned by
-another call. Each parameter gets its own local binding. Assigning a
-different value to it leaves the caller’s binding alone.
+Arguments are positional, comma-separated, and evaluated left to right.
+Calls can appear inside expressions and can use a function stored in a
+table or returned by another call. Each parameter gets its own local
+binding. Assigning a different value to it leaves the caller’s binding
+alone.
+
+Give a trailing parameter a default with `name = expression`. Put all
+required parameters first. A call can omit any trailing arguments that
+have defaults. Passing `None` explicitly uses `None`.
+
+```text
+def greet(name, greeting = "Hello"):
+    return greeting + ", " + name
+
+print(greet("Dino"))          # Hello, Dino
+print(greet("Dino", "Hey"))   # Hey, Dino
+```
+
+Defaults are evaluated left to right each time the `def` runs, in the
+surrounding scope. If a default creates a table, calls that omit that
+argument share the table. Too few or too many arguments raise `TypeError`.
 
 `return expression` returns one value. A bare `return` or reaching the
 end of the function gives back `None`. At the top level, `return` ends
@@ -218,6 +234,32 @@ kind, message, and source line when available.
 - `len(value)` counts keys in a table or Unicode code points in a string.
   `len("你好")` is `2`, and `len("🦕")` is `1`. A letter followed by a
   separate combining accent counts as two code points.
+- `substr(text, start)` returns the text from the zero-based `start`
+  position to the end. `substr(text, start, length)` takes up to `length`
+  code points instead. Both bounds must be whole numbers from `0` through
+  `9007199254740991`. A start at or past the end returns `""`.
+  For example, `substr("🦕egg", 1, 2)` returns `"eg"`.
+- `find(text, needle)` returns the first match as a zero-based code point
+  position, or `None` if there’s no match. Pass a third argument to start
+  at a later position. The start must be a non-negative whole number.
+  `find("🦕save.txt", ".")` returns `5`.
+  An empty needle matches at the starting position, up to the end of the string.
+- `split(text, separator)` returns a table of strings at keys `0`, `1`,
+  and so on. The separator is literal and must be nonempty. Adjacent
+  separators and separators at either end leave empty strings in the table.
+  Pass a third argument, `maxsplit`, to limit how many times to split.
+  For example, `split("a,b,c", ",", 1)` gives `["a", "b,c"]`.
+  The limit must be a whole number. Use `0` to keep the whole string in
+  one entry, or `-1` to split at every separator as usual.
+- `join(parts, separator)` puts the separator between strings.
+  `join(["coin", "gem"], ", ")` gives `"coin, gem"`. The table must have
+  consecutive numeric keys starting at `0`. Gaps or extra keys raise
+  `KeyError`, and non-string values raise `TypeError`. An empty table gives
+  `""`.
+- `replace(text, old, new)` replaces every non-overlapping match of `old`
+  with `new`. Use `""` as the replacement to remove matches. An empty
+  `old` inserts `new` before, between, and after the code points in the
+  string. On empty text it inserts `new` once.
 - `keys(table)` returns a new table whose values are the original keys,
   stored at indices `0` through `len(table) - 1`. Keys with `None` values
   still appear. The order is unspecified. Later edits to the original table

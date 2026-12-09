@@ -162,6 +162,7 @@ typedef struct sk_function sk_function;
 typedef struct sk_binding sk_binding;
 typedef struct sk_handler sk_handler;
 typedef struct sk_code sk_code;
+typedef struct sk_parameter sk_parameter;
 
 typedef struct sk_fault {
     snakelet_status status;
@@ -173,7 +174,8 @@ typedef struct sk_fault {
 typedef enum sk_type {
     SK_VALUE_NONE, SK_VALUE_BOOL, SK_VALUE_NUMBER, SK_VALUE_STRING,
     SK_VALUE_TABLE, SK_VALUE_FUNCTION, SK_VALUE_LEN, SK_VALUE_PRINT, SK_VALUE_KEYS,
-    SK_VALUE_STR, SK_VALUE_TO_NUMBER, SK_VALUE_TYPE,
+    SK_VALUE_STR, SK_VALUE_TO_NUMBER, SK_VALUE_TYPE, SK_VALUE_SUBSTR,
+    SK_VALUE_FIND, SK_VALUE_SPLIT, SK_VALUE_JOIN, SK_VALUE_REPLACE,
     SK_VALUE_MIN, SK_VALUE_MAX, SK_VALUE_ABS, SK_VALUE_FLOOR, SK_VALUE_CEIL,
     SK_VALUE_SQRT, SK_VALUE_SIN, SK_VALUE_COS, SK_VALUE_ATAN2,
     SK_VALUE_HANDLE, SK_VALUE_NATIVE
@@ -211,6 +213,7 @@ struct sk_function {
     const sk_code *code;
     sk_binding *locals;
     sk_program *program;
+    sk_value *defaults;
 };
 
 typedef struct sk_entry {
@@ -250,6 +253,12 @@ struct sk_expr {
             sk_expr *right;
         } operation;
     } as;
+};
+
+struct sk_parameter {
+    sk_text name;
+    sk_expr *fallback;
+    sk_parameter *next;
 };
 
 typedef enum sk_stmt_kind {
@@ -295,7 +304,7 @@ struct sk_stmt {
         } range;
         struct {
             sk_text name;
-            sk_expr *parameters;
+            sk_parameter *parameters;
             sk_stmt *body;
             int local;
         } definition;
@@ -435,14 +444,20 @@ static void *sk_allocate(sk_vm *vm, size_t size, size_t line, sk_heap_kind kind)
     return allocation + 1;
 }
 
+static char *sk_alloc_text(sk_vm *vm, sk_text *text, size_t length, size_t line)
+{
+    char *copy = (char *)sk_allocate(vm, length ? length : 1, line, SK_HEAP_BYTES);
+    text->owner = (sk_allocation *)copy - 1;
+    text->bytes = copy;
+    text->length = length;
+    return copy;
+}
+
 static sk_text sk_copy_text(sk_vm *vm, const char *bytes, size_t length)
 {
     sk_text text;
-    char *copy = (char *)sk_allocate(vm, length ? length : 1, 0, SK_HEAP_BYTES);
-    text.owner = (sk_allocation *)copy - 1;
+    char *copy = sk_alloc_text(vm, &text, length, 0);
     memcpy(copy, bytes, length);
-    text.bytes = copy;
-    text.length = length;
     return text;
 }
 
@@ -466,6 +481,8 @@ static void sk_push_roots(sk_vm *vm, sk_roots *roots)
     roots->previous = vm->roots;
     vm->roots = roots;
 }
+
+static void sk_mark_defaults(sk_allocation **gray, const sk_function *function);
 
 static void sk_mark(sk_allocation **gray, sk_allocation *allocation)
 {
@@ -579,6 +596,7 @@ void snakelet_collect(snakelet_vm *vm)
             function = (sk_function *)(allocation + 1);
             sk_mark_object(&gray, function->program);
             sk_mark_object(&gray, function->locals);
+            sk_mark_defaults(&gray, function);
             break;
         default: break;
         }
@@ -1060,9 +1078,10 @@ static sk_stmt *sk_parse_block(sk_parser *p)
 static void sk_parse_definition(sk_parser *p, sk_stmt *stmt)
 {
     sk_token name;
-    sk_expr *parameter;
-    sk_expr **tail = &stmt->as.definition.parameters;
+    sk_parameter *parameter;
+    sk_parameter **tail = &stmt->as.definition.parameters;
     size_t count = 0;
+    int saw_default = 0;
     unsigned int handler_depth = p->handler_depth;
     stmt->as.definition.local = p->block_depth != 0;
     stmt->as.definition.name = sk_expect(p, SK_NAME, "Expected a function name").text;
@@ -1073,12 +1092,21 @@ static void sk_parse_definition(sk_parser *p, sk_stmt *stmt)
             sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->token.line, "Too many parameters");
         name = sk_expect(p, SK_NAME, "Expected a parameter name");
         for (parameter = stmt->as.definition.parameters; parameter; parameter = parameter->next) {
-            if (sk_text_equal(parameter->as.name, name.text))
+            if (sk_text_equal(parameter->name, name.text))
                 sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, name.line, "Duplicate parameter name");
         }
-        *tail = sk_new_expr(p, SK_VARIABLE, name.line);
-        (*tail)->as.name = name.text;
-        tail = &(*tail)->next;
+        parameter = (sk_parameter *)sk_parse_alloc(p, sizeof(*parameter), name.line);
+        parameter->name = name.text;
+        parameter->fallback = NULL;
+        parameter->next = NULL;
+        if (sk_accept(p, SK_ASSIGN)) {
+            parameter->fallback = sk_expression(p, 1, 0);
+            saw_default = 1;
+        } else if (saw_default) {
+            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, name.line, "Required parameter follows a default");
+        }
+        *tail = parameter;
+        tail = &parameter->next;
         if (!sk_accept(p, SK_COMMA))
             break;
     }
@@ -1280,7 +1308,16 @@ struct sk_code {
     size_t count;
     const sk_text *parameters;
     size_t arity;
+    size_t required;
 };
+
+static void sk_mark_defaults(sk_allocation **gray, const sk_function *function)
+{
+    size_t i, count = function->code->arity - function->code->required;
+    sk_mark_object(gray, function->defaults);
+    for (i = 0; i < count; ++i)
+        sk_mark_value(gray, function->defaults[i]);
+}
 
 typedef struct sk_catch_code {
     snakelet_status kind;
@@ -1404,7 +1441,7 @@ static void sk_compile_expression(sk_compiler *c, const sk_expr *expr, unsigned 
 }
 
 static sk_code *sk_compile_code(sk_vm *vm, sk_program *program, const sk_stmt *statements,
-                               const sk_expr *parameters);
+                               const sk_parameter *parameters);
 static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt);
 
 static void sk_compile_scope(sk_compiler *c, const sk_stmt *stmt, size_t line)
@@ -1446,6 +1483,7 @@ static const sk_try_code *sk_compile_attempt(sk_compiler *c, const sk_stmt *stmt
 static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
 {
     const sk_expr *target;
+    const sk_parameter *parameter;
     const sk_code *body;
     const sk_try_code *attempt;
     sk_instruction *instruction;
@@ -1516,6 +1554,10 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
         case SK_DEFINE:
             body = sk_compile_code(c->vm, c->program, stmt->as.definition.body,
                                    stmt->as.definition.parameters);
+            for (parameter = stmt->as.definition.parameters; parameter; parameter = parameter->next) {
+                if (parameter->fallback)
+                    sk_compile_expression(c, parameter->fallback, 0);
+            }
             instruction = sk_emit_instruction(c, SK_OP_CLOSURE, line);
             instruction->as.closure.name = stmt->as.definition.name;
             instruction->as.closure.code = body;
@@ -1545,25 +1587,28 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
 }
 
 static sk_code *sk_compile_code(sk_vm *vm, sk_program *program, const sk_stmt *statements,
-                               const sk_expr *parameters)
+                               const sk_parameter *parameters)
 {
     sk_compiler compiler;
     sk_code *code;
-    const sk_expr *parameter;
+    const sk_parameter *parameter;
     sk_text *names;
     size_t line = statements ? statements->line : 0;
     code = (sk_code *)sk_program_alloc(vm, &program->storage, sizeof(*code), line);
     code->instructions = NULL;
-    code->count = code->arity = 0;
+    code->count = code->arity = code->required = 0;
     code->parameters = NULL;
-    for (parameter = parameters; parameter; parameter = parameter->next)
+    for (parameter = parameters; parameter; parameter = parameter->next) {
         ++code->arity;
+        if (!parameter->fallback)
+            ++code->required;
+    }
     if (code->arity) {
         names = (sk_text *)sk_program_alloc(vm, &program->storage,
                                             code->arity * sizeof(*names), line);
         code->parameters = names;
         for (parameter = parameters; parameter; parameter = parameter->next)
-            *names++ = parameter->as.name;
+            *names++ = parameter->name;
     }
     compiler.vm = vm;
     compiler.program = program;
@@ -1718,6 +1763,101 @@ static size_t sk_text_length(sk_text text)
         ++length;
     }
     return length;
+}
+
+static size_t sk_text_advance(sk_text text, size_t offset, double count)
+{
+    const unsigned char *bytes = (const unsigned char *)text.bytes;
+    while (offset < text.length && count > 0) {
+        offset += sk_utf8_width(bytes + offset, text.length - offset);
+        --count;
+    }
+    return offset;
+}
+
+static sk_text sk_require_string(sk_vm *vm, sk_value value, size_t line)
+{
+    if (value.type != SK_VALUE_STRING)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected a string");
+    return value.as.string;
+}
+
+/* Search at code point boundaries, including the position after the end. */
+static size_t sk_text_find(sk_text text, sk_text needle, size_t offset)
+{
+    const unsigned char *bytes = (const unsigned char *)text.bytes;
+    size_t end, check;
+    while (needle.length <= text.length - offset) {
+        if (memcmp(bytes + offset, needle.bytes, needle.length) == 0) {
+            end = offset + needle.length;
+            if (end == text.length || (bytes[end] & 0xc0) != 0x80)
+                return offset;
+            /* A host string can contain malformed UTF-8. Check whether a
+             * match ending before a continuation byte crosses a boundary. */
+            check = offset;
+            while (check < end)
+                check += sk_utf8_width(bytes + check, text.length - check);
+            if (check == end)
+                return offset;
+        }
+        if (offset == text.length)
+            break;
+        offset += sk_utf8_width(bytes + offset, text.length - offset);
+    }
+    return (size_t)-1;
+}
+
+static sk_value sk_find_text(sk_vm *vm, const sk_value *arguments, size_t count, size_t line)
+{
+    sk_text text, needle;
+    double start = 0;
+    size_t index = 0, offset = 0, match;
+    if (count != 2 && count != 3)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "find expects two or three arguments");
+    text = sk_require_string(vm, arguments[0], line);
+    needle = sk_require_string(vm, arguments[1], line);
+    if (count == 3)
+        start = sk_integer(vm, arguments[2], line);
+    if (start < 0)
+        sk_fail(vm, SNAKELET_VALUE_ERROR, line, "find expects a non-negative start");
+    while (offset < text.length && (double)index < start) {
+        offset = sk_text_advance(text, offset, 1);
+        ++index;
+    }
+    if ((double)index < start)
+        return sk_none();
+    match = sk_text_find(text, needle, offset);
+    if (match == (size_t)-1)
+        return sk_none();
+    while (offset < match) {
+        offset = sk_text_advance(text, offset, 1);
+        ++index;
+    }
+    return sk_numeric(SK_VALUE_NUMBER, (double)index);
+}
+
+static sk_value sk_substr(sk_vm *vm, const sk_value *arguments, size_t count, size_t line)
+{
+    sk_text text;
+    double start, length = 0;
+    size_t first, end;
+    if (count != 2 && count != 3)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "substr expects two or three arguments");
+    if (arguments[0].type != SK_VALUE_STRING)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "substr expects a string");
+    text = arguments[0].as.string;
+    start = sk_integer(vm, arguments[1], line);
+    if (count == 3)
+        length = sk_integer(vm, arguments[2], line);
+    if (start < 0 || length < 0)
+        sk_fail(vm, SNAKELET_VALUE_ERROR, line, "substr expects non-negative bounds");
+    first = sk_text_advance(text, 0, start);
+    end = count == 3 ? sk_text_advance(text, first, length) : text.length;
+    if (first == 0 && end == text.length)
+        return arguments[0];
+    if (first == end)
+        return sk_string(sk_static_text(""));
+    return sk_string(sk_copy_text(vm, text.bytes + first, end - first));
 }
 
 static sk_table *sk_require_table(sk_vm *vm, sk_value value, size_t line)
@@ -2015,6 +2155,142 @@ static int sk_execute_attempt(sk_vm *vm, sk_binding *locals,
 
 static sk_table *sk_new_table(sk_vm *vm, size_t line);
 
+static size_t sk_text_add_size(sk_vm *vm, size_t length, size_t extra, size_t line)
+{
+    if (length > (size_t)-1 - extra)
+        sk_fail(vm, SNAKELET_OUT_OF_MEMORY, line, "Out of memory");
+    return length + extra;
+}
+
+static sk_value sk_split_text(sk_vm *vm, const sk_value *arguments, size_t count, size_t line)
+{
+    sk_value result;
+    sk_text text, separator, part;
+    sk_table *table;
+    size_t offset = 0, match;
+    double limit = -1;
+    if (count != 2 && count != 3)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "split expects two or three arguments");
+    text = sk_require_string(vm, arguments[0], line);
+    separator = sk_require_string(vm, arguments[1], line);
+    if (separator.length == 0)
+        sk_fail(vm, SNAKELET_VALUE_ERROR, line, "split separator cannot be empty");
+    if (count == 3)
+        limit = sk_integer(vm, arguments[2], line);
+    if (limit < -1)
+        sk_fail(vm, SNAKELET_VALUE_ERROR, line, "maxsplit must be -1 or non-negative");
+    table = sk_new_table(vm, line);
+    while (limit != 0) {
+        match = sk_text_find(text, separator, offset);
+        if (match == (size_t)-1)
+            break;
+        part = sk_copy_text(vm, text.bytes + offset, match - offset);
+        sk_append(vm, table, sk_numeric(SK_VALUE_NUMBER, (double)table->count), sk_string(part), line);
+        offset = match + separator.length;
+        if (limit > 0)
+            --limit;
+    }
+    part = offset == 0 ? text : sk_copy_text(vm, text.bytes + offset, text.length - offset);
+    sk_append(vm, table, sk_numeric(SK_VALUE_NUMBER, (double)table->count), sk_string(part), line);
+    result.type = SK_VALUE_TABLE;
+    result.as.table = table;
+    return result;
+}
+
+static sk_value sk_join_text(sk_vm *vm, const sk_value *arguments, size_t count, size_t line)
+{
+    sk_table *table;
+    sk_entry *entry;
+    sk_text separator, text, *parts;
+    size_t i, length = 0;
+    char *output;
+    if (count != 2)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "join expects two arguments");
+    table = sk_require_table(vm, arguments[0], line);
+    separator = sk_require_string(vm, arguments[1], line);
+    if (table->count == 0)
+        return sk_string(sk_static_text(""));
+    if (table->count > (size_t)-1 / sizeof(*parts))
+        sk_fail(vm, SNAKELET_OUT_OF_MEMORY, line, "Out of memory");
+    parts = (sk_text *)sk_allocate(vm, table->count * sizeof(*parts), line, SK_HEAP_BYTES);
+    for (i = 0; i < table->count; ++i) {
+        entry = &table->entries[i];
+        if (entry->key.type != SK_VALUE_NUMBER || entry->key.as.number < 0 ||
+            entry->key.as.number >= (double)table->count)
+            sk_fail(vm, SNAKELET_KEY_ERROR, line, "join needs consecutive numeric keys from 0");
+    }
+    for (i = 0; i < table->count; ++i) {
+        entry = &table->entries[i];
+        text = sk_require_string(vm, entry->value, line);
+        parts[(size_t)entry->key.as.number] = text;
+        if (i)
+            length = sk_text_add_size(vm, length, separator.length, line);
+        length = sk_text_add_size(vm, length, text.length, line);
+    }
+    output = sk_alloc_text(vm, &text, length, line);
+    for (i = 0; i < table->count; ++i) {
+        if (i) {
+            memcpy(output, separator.bytes, separator.length);
+            output += separator.length;
+        }
+        memcpy(output, parts[i].bytes, parts[i].length);
+        output += parts[i].length;
+    }
+    return sk_string(text);
+}
+
+static sk_value sk_replace_text(sk_vm *vm, const sk_value *arguments, size_t count, size_t line)
+{
+    sk_text text, old, replacement, result;
+    size_t start = 0, end = 0, match, length = 0;
+    char *output;
+    if (count != 3)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "replace expects three arguments");
+    text = sk_require_string(vm, arguments[0], line);
+    old = sk_require_string(vm, arguments[1], line);
+    replacement = sk_require_string(vm, arguments[2], line);
+    if (sk_text_equal(old, replacement))
+        return arguments[0];
+    if (old.length == 0) {
+        /* An empty pattern matches before and after every code point. */
+        length = sk_text_add_size(vm, text.length, replacement.length, line);
+        while (end < text.length) {
+            end = sk_text_advance(text, end, 1);
+            length = sk_text_add_size(vm, length, replacement.length, line);
+        }
+        output = sk_alloc_text(vm, &result, length, line);
+        memcpy(output, replacement.bytes, replacement.length);
+        output += replacement.length;
+        while (start < text.length) {
+            end = sk_text_advance(text, start, 1);
+            memcpy(output, text.bytes + start, end - start);
+            output += end - start;
+            memcpy(output, replacement.bytes, replacement.length);
+            output += replacement.length;
+            start = end;
+        }
+        return sk_string(result);
+    }
+    while ((match = sk_text_find(text, old, end)) != (size_t)-1) {
+        length = sk_text_add_size(vm, length, match - end, line);
+        length = sk_text_add_size(vm, length, replacement.length, line);
+        end = match + old.length;
+    }
+    if (end == 0)
+        return arguments[0];
+    length = sk_text_add_size(vm, length, text.length - end, line);
+    output = sk_alloc_text(vm, &result, length, line);
+    while ((match = sk_text_find(text, old, start)) != (size_t)-1) {
+        memcpy(output, text.bytes + start, match - start);
+        output += match - start;
+        memcpy(output, replacement.bytes, replacement.length);
+        output += replacement.length;
+        start = match + old.length;
+    }
+    memcpy(output, text.bytes + start, text.length - start);
+    return sk_string(result);
+}
+
 static double sk_extremum(sk_vm *vm, sk_type type, const sk_value *arguments,
                           size_t count, size_t line)
 {
@@ -2111,6 +2387,16 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
         if (arguments[0].type != SK_VALUE_STRING)
             sk_fail(vm, SNAKELET_TYPE_ERROR, line, "number expects a string or number");
         return sk_numeric(SK_VALUE_NUMBER, sk_parse_number(vm, arguments[0].as.string, line));
+    case SK_VALUE_SUBSTR:
+        return sk_substr(vm, arguments, count, line);
+    case SK_VALUE_FIND:
+        return sk_find_text(vm, arguments, count, line);
+    case SK_VALUE_SPLIT:
+        return sk_split_text(vm, arguments, count, line);
+    case SK_VALUE_JOIN:
+        return sk_join_text(vm, arguments, count, line);
+    case SK_VALUE_REPLACE:
+        return sk_replace_text(vm, arguments, count, line);
     case SK_VALUE_MIN: case SK_VALUE_MAX:
         return sk_numeric(SK_VALUE_NUMBER, sk_extremum(vm, function.type, arguments, count, line));
     case SK_VALUE_ABS: case SK_VALUE_FLOOR: case SK_VALUE_CEIL:
@@ -2136,11 +2422,14 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
     vm->program = function.as.function->program;
     locals = function.as.function->locals;
     code = function.as.function->code;
-    if (count != code->arity)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, count < code->arity ?
+    if (count < code->required || count > code->arity)
+        sk_fail(vm, SNAKELET_TYPE_ERROR, line, count < code->required ?
                 "Too few arguments" : "Too many arguments");
-    for (i = 0; i < count; ++i)
-        locals = sk_declare(vm, locals, code->parameters[i], arguments[i], line);
+    for (i = 0; i < code->arity; ++i) {
+        result = i < count ? arguments[i] : function.as.function->defaults[i - code->required];
+        locals = sk_declare(vm, locals, code->parameters[i], result, line);
+    }
+    result = sk_none();
     sk_execute(vm, locals, code, &result, NULL);
     vm->program = program;
     vm->roots = roots.previous;
@@ -2165,18 +2454,15 @@ static sk_value sk_concat(sk_vm *vm, sk_text left, sk_text right, size_t line)
 {
     sk_text text;
     char *bytes;
+    size_t length;
     if (left.length == 0)
         return sk_string(right);
     if (right.length == 0)
         return sk_string(left);
-    if (left.length > (size_t)-1 - right.length)
-        sk_fail(vm, SNAKELET_OUT_OF_MEMORY, line, "Out of memory");
-    text.length = left.length + right.length;
-    bytes = (char *)sk_allocate(vm, text.length, line, SK_HEAP_BYTES);
+    length = sk_text_add_size(vm, left.length, right.length, line);
+    bytes = sk_alloc_text(vm, &text, length, line);
     memcpy(bytes, left.bytes, left.length);
     memcpy(bytes + left.length, right.bytes, right.length);
-    text.bytes = bytes;
-    text.owner = (sk_allocation *)bytes - 1;
     return sk_string(text);
 }
 
@@ -2276,7 +2562,7 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
     sk_table *table;
     sk_function *function;
     sk_fault fault;
-    size_t line;
+    size_t line, default_count;
     int returned = 0;
     double start, stop;
 
@@ -2387,6 +2673,15 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
             function = (sk_function *)sk_allocate(vm, sizeof(*function), line, SK_HEAP_FUNCTION);
             function->code = instruction->as.closure.code;
             function->program = vm->program;
+            function->defaults = NULL;
+            default_count = function->code->arity - function->code->required;
+            if (default_count) {
+                function->defaults = (sk_value *)sk_allocate(vm, default_count * sizeof(sk_value),
+                                                              line, SK_HEAP_BYTES);
+                vm->stack_count -= default_count;
+                memcpy(function->defaults, vm->stack + vm->stack_count,
+                       default_count * sizeof(sk_value));
+            }
             value.type = SK_VALUE_FUNCTION;
             value.as.function = function;
             if (instruction->as.closure.local)
@@ -2649,6 +2944,8 @@ snakelet_vm *snakelet_open_with_allocator(snakelet_write_fn write, void *context
     } builtins[] = {
         {"len", SK_VALUE_LEN}, {"print", SK_VALUE_PRINT}, {"keys", SK_VALUE_KEYS},
         {"str", SK_VALUE_STR}, {"number", SK_VALUE_TO_NUMBER}, {"type", SK_VALUE_TYPE},
+        {"substr", SK_VALUE_SUBSTR}, {"find", SK_VALUE_FIND}, {"split", SK_VALUE_SPLIT},
+        {"join", SK_VALUE_JOIN}, {"replace", SK_VALUE_REPLACE},
         {"min", SK_VALUE_MIN}, {"max", SK_VALUE_MAX}, {"abs", SK_VALUE_ABS},
         {"floor", SK_VALUE_FLOOR}, {"ceil", SK_VALUE_CEIL}, {"sqrt", SK_VALUE_SQRT},
         {"sin", SK_VALUE_SIN}, {"cos", SK_VALUE_COS}, {"atan2", SK_VALUE_ATAN2}

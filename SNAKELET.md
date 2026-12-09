@@ -68,11 +68,14 @@ print(numbers[len(numbers) - 1])  # 98
   loop variable. `while` checks its condition before each iteration.
 - **Functions.** `def` defines a function. `return expression` returns one
   value, and reaching the end returns `None`. Calls work inside expressions
-  and take commas between arguments. Function values can be returned and
-  stored in tables, and functions can capture locals from an enclosing
-  scope. Every parameter gets a local binding. Tables and functions keep
-  their shared identity, so changing a table entry through a parameter is
-  visible to the caller. Assigning a new value to the parameter is local.
+  and take commas between arguments. Trailing parameters can have defaults.
+  Snakelet evaluates them when the definition runs, so an omitted argument
+  can share a table with later calls to the same function. Function values
+  can be returned and stored in tables, and functions can capture locals
+  from an enclosing scope. Every parameter gets a local binding. Tables
+  and functions keep their shared identity, so changing a table entry
+  through a parameter is visible to the caller. Assigning a new value to
+  the parameter is local.
   A nested `def` declares a local function in the enclosing block. It can
   call itself and still sees changes to captured variables after the outer
   function returns. Each execution of a `def` creates a new function value.
