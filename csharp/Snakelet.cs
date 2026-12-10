@@ -84,12 +84,18 @@ namespace Snakelet
         private const int MaxArguments = 32;
         private const double MaxInteger = 9007199254740991.0;
         private readonly Dictionary<string, object> globals = new Dictionary<string, object>(StringComparer.Ordinal);
+        private readonly Dictionary<string, object> hostGlobals = new Dictionary<string, object>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Table> modules = new Dictionary<string, Table>(StringComparer.Ordinal);
+        private readonly HashSet<string> loading = new HashSet<string>(StringComparer.Ordinal);
+        private Dictionary<string, object> scope;
         private readonly Action<string> output;
         private int callDepth;
+        public Func<string, string> ModuleLoader { get; set; }
 
         public Vm(Action<string> output = null)
         {
             this.output = output;
+            scope = globals;
             globals.Add("print", new NativeFunction(Print));
             globals.Add("len", new NativeFunction(Length));
             globals.Add("keys", new NativeFunction(Keys));
@@ -111,13 +117,15 @@ namespace Snakelet
             AddUnaryMath("sin", Math.Sin);
             AddUnaryMath("cos", Math.Cos);
             globals.Add("atan2", new NativeFunction(Atan2));
+            foreach (var entry in globals)
+                hostGlobals.Add(entry.Key, entry.Value);
         }
 
         public object GetGlobal(string name)
         {
             object value;
             if (!globals.TryGetValue(name, out value))
-                throw new ScriptException(ErrorKind.NameError, "Name is not defined");
+                throw new ScriptException(ErrorKind.NameError, "Undefined name '" + name + "'");
             return value;
         }
 
@@ -129,14 +137,70 @@ namespace Snakelet
             return value is NativeFunction || closure != null && closure.Owner == this;
         }
 
-        public void SetGlobal(string name, object value) { globals[name] = Normalize(value); }
+        public void SetGlobal(string name, object value)
+        {
+            value = Normalize(value);
+            globals[name] = value;
+            hostGlobals[name] = value;
+        }
 
         public void Evaluate(string source, string name = null)
         {
             if (source == null)
                 throw new ArgumentNullException("source");
-            var program = new Parser(source, name).Parse();
-            Execute(program, null, name, null);
+            EvaluateInScope(source, name, globals);
+        }
+
+        private void EvaluateInScope(string source, string name, Dictionary<string, object> target)
+        {
+            var previous = scope;
+            scope = target;
+            try { Execute(new Parser(source, name).Parse(), null, name, null); }
+            finally { scope = previous; }
+        }
+
+        private Table Import(string name)
+        {
+            Table module;
+            if (modules.TryGetValue(name, out module))
+                return module;
+            object hostValue;
+            if (hostGlobals.TryGetValue(name, out hostValue) && hostValue is Table)
+                return (Table)hostValue;
+            if (loading.Contains(name))
+                throw new ScriptException(ErrorKind.RuntimeError, "Circular import of module " + name);
+            if (ModuleLoader == null)
+                throw new ScriptException(ErrorKind.RuntimeError, "No module loader for " + name);
+            if (callDepth == MaxDepth)
+                throw new ScriptException(ErrorKind.RuntimeError, "Too many nested imports while loading " + name);
+            loading.Add(name);
+            ++callDepth;
+            try
+            {
+                string source;
+                try { source = ModuleLoader(name); }
+                catch (OutOfMemoryException) { throw; }
+                catch (Exception error)
+                {
+                    throw new ScriptException(ErrorKind.RuntimeError,
+                        "Cannot load module " + name + ": " + error.Message);
+                }
+                if (source == null)
+                    throw new ScriptException(ErrorKind.RuntimeError, "Cannot load module " + name);
+                var moduleScope = new Dictionary<string, object>(StringComparer.Ordinal);
+                EvaluateInScope(source, name, moduleScope);
+                object exported;
+                if (!moduleScope.TryGetValue(name, out exported) || !(exported is Table))
+                    throw new ScriptException(ErrorKind.RuntimeError, "Module must define a global table named " + name);
+                module = (Table)exported;
+                modules.Add(name, module);
+                return module;
+            }
+            finally
+            {
+                --callDepth;
+                loading.Remove(name);
+            }
         }
 
         // Keeping the returned function object keeps its captured values alive.
@@ -203,11 +267,7 @@ namespace Snakelet
                 throw new ScriptException(ErrorKind.RuntimeError, "The host could not write output");
             var line = new StringBuilder();
             for (int i = 0; i < values.Length; ++i)
-            {
-                if (i > 0)
-                    line.Append(' ');
                 line.Append(Format(values[i]));
-            }
             line.Append('\n');
             output(line.ToString());
             return null;
@@ -519,6 +579,7 @@ namespace Snakelet
             internal readonly string Source;
             internal readonly Vm Owner;
             internal readonly object[] Defaults;
+            internal readonly Dictionary<string, object> Scope;
             internal Binding Locals;
 
             internal Closure(Statement definition, string source, Vm owner, object[] defaults)
@@ -527,6 +588,7 @@ namespace Snakelet
                 Source = source;
                 Owner = owner;
                 Defaults = defaults;
+                Scope = owner.scope;
             }
         }
 
@@ -541,7 +603,7 @@ namespace Snakelet
         {
             var binding = Lookup(locals, name);
             if (binding == null)
-                globals[name] = value;
+                scope[name] = value;
             else
                 binding.Value = value;
         }
@@ -581,7 +643,10 @@ namespace Snakelet
                     object value = i < arguments.Length ? arguments[i] : closure.Defaults[i - required];
                     locals = new Binding(parameters[i], value, locals);
                 }
-                return Execute(closure.Definition.Body, locals, closure.Source, null).Value;
+                var previous = scope;
+                scope = closure.Scope;
+                try { return Execute(closure.Definition.Body, locals, closure.Source, null).Value; }
+                finally { scope = previous; }
             }
             finally { --callDepth; }
         }
@@ -645,9 +710,17 @@ namespace Snakelet
                         case Stmt.Range:
                             double start = Integer(Number(Eval(stmt.Target, locals, source)));
                             double stop = Integer(Number(Eval(stmt.Value, locals, source)));
-                            for (double i = start; i < stop; i += 1)
+                            double step = stmt.Step == null ? 1 : Integer(Number(Eval(stmt.Step, locals, source)));
+                            if (step == 0)
+                                throw new ScriptException(ErrorKind.ValueError, "Range step cannot be zero");
+                            for (double i = start; step > 0 ? i < stop : i > stop; i += step)
                             {
-                                flow = Execute(stmt.Body, new Binding(stmt.Name, i, locals), source, caught);
+                                var iterationLocals = locals;
+                                if (stmt.LocalLoopVariable)
+                                    iterationLocals = new Binding(stmt.Name, i, locals);
+                                else
+                                    scope[stmt.Name] = i;
+                                flow = Execute(stmt.Body, iterationLocals, source, caught);
                                 if (flow.Returned) return flow;
                             }
                             break;
@@ -668,6 +741,9 @@ namespace Snakelet
                             break;
                         case Stmt.Return:
                             return new Flow { Returned = true, Value = Eval(stmt.Value, locals, source) };
+                        case Stmt.Import:
+                            scope[stmt.Name] = Import(stmt.Name);
+                            break;
                         case Stmt.Raise:
                             if (stmt.Value == null)
                                 throw caught;
@@ -728,7 +804,11 @@ namespace Snakelet
                     case Expr.Literal: return expr.Value;
                     case Expr.Name:
                         var name = Lookup(locals, expr.Name);
-                        return name == null ? GetGlobal(expr.Name) : name.Value;
+                        if (name != null) return name.Value;
+                        object global;
+                        if (scope.TryGetValue(expr.Name, out global) || hostGlobals.TryGetValue(expr.Name, out global))
+                            return global;
+                        throw new ScriptException(ErrorKind.NameError, "Undefined name '" + expr.Name + "'");
                     case Expr.Table:
                         var table = new Table();
                         for (int i = 0; i < expr.Items.Count; ++i)
@@ -800,7 +880,7 @@ namespace Snakelet
         }
 
         private enum Expr { Literal, Name, Table, Index, Call, Unary, Binary }
-        private enum Stmt { Local, Assign, Delete, Call, If, While, Range, Def, Return, Raise, Try }
+        private enum Stmt { Local, Assign, Delete, Call, If, While, Range, Def, Return, Raise, Try, Import }
 
         private sealed class Expression
         {
@@ -818,8 +898,8 @@ namespace Snakelet
             internal Stmt Kind;
             internal int Line;
             internal string Name;
-            internal bool Nested;
-            internal Expression Target, Value;
+            internal bool Nested, LocalLoopVariable;
+            internal Expression Target, Value, Step;
             internal List<string> Parameters;
             internal int Required;
             internal List<Expression> DefaultExpressions;
@@ -856,7 +936,7 @@ namespace Snakelet
             {
                 "None", "none", "True", "true", "False", "false", "local", "def", "return",
                 "if", "else", "while", "for", "in", "del", "try", "except", "finally",
-                "raise", "as", "and", "or", "not"
+                "raise", "as", "and", "or", "not", "using"
             };
             private readonly string name;
             private readonly List<Token> tokens = new List<Token>();
@@ -1058,7 +1138,7 @@ namespace Snakelet
                 if (Match("for"))
                 {
                     stmt.Kind = Stmt.Range;
-                    Expect("local");
+                    stmt.LocalLoopVariable = Match("local");
                     stmt.Name = ReadName();
                     Expect("in");
                     Expect("range");
@@ -1066,6 +1146,7 @@ namespace Snakelet
                     stmt.Target = ParseExpression();
                     Expect(",");
                     stmt.Value = ParseExpression();
+                    if (Match(",")) stmt.Step = ParseExpression();
                     Expect(")");
                     stmt.Body = Block();
                     return stmt;
@@ -1078,6 +1159,11 @@ namespace Snakelet
                     stmt.Name = ReadName();
                     Expect("=");
                     stmt.Value = ParseExpression();
+                }
+                else if (Match("using"))
+                {
+                    stmt.Kind = Stmt.Import;
+                    stmt.Name = ReadName();
                 }
                 else if (Match("return"))
                 {

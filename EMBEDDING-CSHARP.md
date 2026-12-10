@@ -16,11 +16,19 @@ script errors. A VM keeps its own globals. `SetGlobal` adds or replaces a
 value and `GetGlobal` reads it. A script uses `print` through the output
 callback you provide to `new Vm(...)`.
 
+Set `vm.ModuleLoader` to a `Func<string, string>` to support
+`using name`. The callback receives the module name and returns its
+source, or `null` if it can’t find it. Snakelet runs the source in its own
+global scope and caches the exported table. See [Using modules](LANGUAGE-REFERENCE.md#using-modules).
+
 ## Call in both directions
 
 Provide a `Vm.NativeFunction` delegate to expose a C# function. It receives
 the VM and an array of arguments. Return a supported value, or `null` for
 `None`. Call a script function through `vm.Call(function, arguments...)`.
+
+Group host functions in a named table. For example, the Unity bridge
+exposes `unity.get()` and the command-line runner exposes `snek.accept()`.
 
 ```csharp
 using Snakelet;
@@ -29,15 +37,17 @@ var vm = new Vm(System.Console.Write);
 var player = new Table();
 player["score"] = 0;
 vm.SetGlobal("player", player);
-vm.SetGlobal("announce", new Vm.NativeFunction((machine, values) =>
+var game = new Table();
+game["announce"] = new Vm.NativeFunction((machine, values) =>
 {
     System.Console.WriteLine("Score is now " + values[0]);
     return null;
-}));
+});
+vm.SetGlobal("game", game);
 vm.Evaluate(
     "def add_coin():\n" +
     "    player.score = player.score + 1\n" +
-    "    announce(player.score)\n" +
+    "    game.announce(player.score)\n" +
     "    return player.score\n", "score");
 
 object addCoin = vm.GetGlobal("add_coin");

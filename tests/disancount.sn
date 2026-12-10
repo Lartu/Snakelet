@@ -1,0 +1,9 @@
+# Snakelet Disan Count
+n = snek.accept("Enter a number: ")
+n = number(n)
+
+for i in range(n, 0, -1):
+  if i % 2 == 0:
+    print(i, " is even!")
+
+print("Done!")

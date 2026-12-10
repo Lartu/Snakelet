@@ -1,0 +1,5 @@
+# This example imports lib.sn and uses the imported function.
+
+using lib
+
+lib.imported_function("Hello World")

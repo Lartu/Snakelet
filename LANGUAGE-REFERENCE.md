@@ -11,6 +11,7 @@ player’s score. The same language runs in the C and C# implementations.
 - [Tables](#tables)
 - [Decisions and loops](#decisions-and-loops)
 - [Functions](#functions)
+- [Using modules](#using-modules)
 - [Handling errors](#handling-errors)
 - [Built-in functions](#built-in-functions)
 
@@ -18,7 +19,7 @@ player’s score. The same language runs in the C and C# implementations.
 
 ```text
 local name = "Little dino"
-print("Hello,", name)
+print("Hello, ", name)
 ```
 
 A script runs from top to bottom. Write one statement per line. A `#`
@@ -138,14 +139,23 @@ while lives > 0:
 
 for local i in range(0, 3):
     print(i)  # 0, then 1, then 2
+
+for i in range(3, 0, -1):
+    print(i)  # 3, then 2, then 1
 ```
 
 `if` runs its block when its condition is true. `else` is optional.
-`while` tests before each iteration. The counted loop evaluates its two
-bounds once and counts up by one, stopping before the second bound.
-Bounds must be whole numbers in the same range as integer keys. If the
-start is at or above the stop, the body runs zero times. Each iteration
-has its own local loop variable.
+`while` tests before each iteration. `for local i` creates a new local
+binding for each iteration. `for i` writes to the global `i`, which
+remains available after the loop. If the loop runs zero times, it makes
+no assignment. A local with the same name still shadows the global
+when you read that name.
+
+`range(start, stop)` counts up by one. With `range(start, stop, step)`,
+use a positive step to count up or a negative step to count down.
+The loop stops before it reaches or passes `stop`. The bounds and step
+are evaluated once, in order, and must be whole numbers in the same
+range as integer keys. A zero step raises `ValueError`.
 
 ## Functions
 
@@ -158,7 +168,7 @@ def make_counter(start):
     return step
 
 local score = make_counter(0)
-print(score(10), score(5))  # 10 15
+print(score(10), " ", score(5))  # 10 15
 ```
 
 `def name(parameters):` creates a function. A file-level definition uses
@@ -193,6 +203,39 @@ argument share the table. Too few or too many arguments raise `TypeError`.
 end of the function gives back `None`. At the top level, `return` ends
 the script. The current host evaluation APIs discard that top-level value.
 
+## Using modules
+
+`using name` asks the host for the source of a module. In `snek`,
+`using enemies` loads `enemies.sn` from the main script’s directory.
+
+```text
+# enemies.sn
+enemies = []
+count = 0
+
+def spawn():
+    count = count + 1
+    return count
+
+enemies.spawn = spawn
+```
+
+```text
+# main.sn
+using enemies
+print(enemies.spawn())  # 1
+```
+
+A module runs in its own global scope. It must define a global table with
+the same name as the module. Only that table is added to the caller’s
+global scope. Functions in the table can still read and change the
+module’s private state. Built-ins and globals registered by the host
+are available inside modules.
+
+A successful import runs once per VM. Later imports of the same name
+share its table. Missing modules, circular imports, and a missing or
+invalid export table raise `RuntimeError`.
+
 ## Handling errors
 
 ```text
@@ -216,7 +259,7 @@ including on return and when an error propagates. A return or error from
 | --- | --- |
 | `KeyError` | Reading or deleting an absent key |
 | `TypeError` | Calling a number or adding a string to a number |
-| `NameError` | Reading an undefined name |
+| `NameError` | Reading an undefined name. The message names it, for example `Undefined name 'score'` |
 | `ValueError` | Using a fractional range bound |
 | `ZeroDivisionError` | Dividing by zero |
 | `RuntimeError` | `raise "message"` or a runtime failure reported by the host |
@@ -228,9 +271,10 @@ kind, message, and source line when available.
 
 ## Built-in functions
 
-- `print(value, ...)` writes values separated by spaces and ends the line.
-  It accepts zero arguments and returns `None`. The host supplies the
-  output destination.
+- `print(value, ...)` writes values directly next to each other and ends
+  the line. Include a space yourself where you want one, as in
+  `print("Score: ", score)`. Calling `print()` writes a blank line.
+  The function returns `None`, and the host supplies the output destination.
 - `len(value)` counts keys in a table or Unicode code points in a string.
   `len("你好")` is `2`, and `len("🦕")` is `1`. A letter followed by a
   separate combining accent counts as two code points.

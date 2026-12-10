@@ -47,9 +47,16 @@ typedef enum snakelet_type {
 
 /* Each native function gets its own stack window. Arguments start at index
  * zero. Leave the arguments in place and push one result to return a value,
- * or leave the stack alone to return None. Another status becomes a script
- * error, except exhaustion of memory, which goes directly to the host. */
+ * or leave the stack alone to return None. An error status can be returned
+ * with a message string on top of the arguments. Exhaustion of memory
+ * goes directly to the host. */
 typedef snakelet_status (*snakelet_native_fn)(snakelet_vm *vm, void *context);
+
+/* Push the module source string and return SNAKELET_OK. Return an error
+ * status for an unavailable module, with an optional message on the stack. */
+typedef snakelet_status (*snakelet_module_loader)(snakelet_vm *vm, const char *name,
+                                                  void *context);
+void snakelet_set_module_loader(snakelet_vm *vm, snakelet_module_loader loader, void *context);
 
 snakelet_vm *snakelet_open(snakelet_write_fn write, void *context);
 snakelet_vm *snakelet_open_with_allocator(snakelet_write_fn write, void *context,
@@ -143,7 +150,7 @@ typedef enum sk_token_kind {
     SK_NAME, SK_NUMBER, SK_STRING, SK_NONE, SK_TRUE, SK_FALSE,
     SK_LOCAL, SK_DEF, SK_RETURN, SK_IF, SK_ELSE, SK_WHILE, SK_FOR, SK_IN, SK_DEL,
     SK_TRY, SK_EXCEPT, SK_FINALLY, SK_RAISE, SK_AS,
-    SK_AND, SK_OR, SK_NOT, SK_NOT_IN,
+    SK_AND, SK_OR, SK_NOT, SK_NOT_IN, SK_USING,
     SK_LPAREN, SK_RPAREN, SK_LBRACKET, SK_RBRACKET, SK_COLON, SK_COMMA, SK_DOT,
     SK_ASSIGN, SK_EQ, SK_NE, SK_LT, SK_LE, SK_GT, SK_GE,
     SK_PLUS, SK_MINUS, SK_STAR, SK_SLASH, SK_PERCENT
@@ -263,7 +270,7 @@ struct sk_parameter {
 
 typedef enum sk_stmt_kind {
     SK_LET, SK_SET, SK_DELETE, SK_DO_CALL, SK_BRANCH, SK_WHILE_LOOP, SK_RANGE,
-    SK_DEFINE, SK_GIVE, SK_TRY_BLOCK, SK_THROW, SK_SHOW
+    SK_DEFINE, SK_GIVE, SK_TRY_BLOCK, SK_THROW, SK_SHOW, SK_IMPORT
 } sk_stmt_kind;
 
 struct sk_handler {
@@ -287,6 +294,7 @@ struct sk_stmt {
             sk_expr *value;
         } assignment;
         sk_expr *expression;
+        sk_text module;
         struct {
             sk_expr *condition;
             sk_stmt *yes;
@@ -300,7 +308,9 @@ struct sk_stmt {
             sk_text name;
             sk_expr *start;
             sk_expr *stop;
+            sk_expr *step;
             sk_stmt *body;
+            int local;
         } range;
         struct {
             sk_text name;
@@ -342,7 +352,13 @@ struct sk_program {
     sk_allocation *storage;
     sk_allocation *syntax;
     const char *name;
+    sk_table *globals;
 };
+
+typedef struct sk_import_frame {
+    struct sk_import_frame *previous;
+    sk_text name;
+} sk_import_frame;
 
 /* Execution uses C stack frames. These records tell the collector which of
  * their values, locals and programs must survive a collection. */
@@ -370,6 +386,11 @@ struct snakelet_vm {
     sk_roots *roots;
     sk_program *program;
     sk_table globals;
+    sk_table host_globals;
+    sk_table modules;
+    snakelet_module_loader module_loader;
+    void *module_context;
+    sk_import_frame *imports;
     sk_binding *interactive_locals;
     sk_value *stack;
     size_t stack_count;
@@ -398,7 +419,8 @@ typedef struct sk_parser {
 static void sk_throw(sk_vm *vm, sk_fault fault)
 {
     vm->fault = fault;
-    if (vm->script_handler && fault.status != SNAKELET_OUT_OF_MEMORY)
+    if (vm->script_handler && fault.status != SNAKELET_OUT_OF_MEMORY &&
+        fault.status != SNAKELET_SYNTAX_ERROR)
         longjmp(*vm->script_handler, 1);
     longjmp(*vm->failure, 1);
 }
@@ -557,6 +579,8 @@ void snakelet_collect(snakelet_vm *vm)
     const sk_function *function;
     size_t i;
     sk_mark_table(&gray, &vm->globals);
+    sk_mark_table(&gray, &vm->host_globals);
+    sk_mark_table(&gray, &vm->modules);
     sk_mark_object(&gray, vm->interactive_locals);
     sk_mark_object(&gray, vm->program);
     for (i = 0; i < vm->stack_count; ++i)
@@ -597,6 +621,9 @@ void snakelet_collect(snakelet_vm *vm)
             sk_mark_object(&gray, function->program);
             sk_mark_object(&gray, function->locals);
             sk_mark_defaults(&gray, function);
+            break;
+        case SK_HEAP_PROGRAM:
+            sk_mark_object(&gray, ((sk_program *)(allocation + 1))->globals);
             break;
         default: break;
         }
@@ -688,7 +715,7 @@ static sk_token_kind sk_keyword(sk_text word)
         {"if", SK_IF}, {"else", SK_ELSE}, {"while", SK_WHILE},
         {"for", SK_FOR}, {"in", SK_IN},
         {"try", SK_TRY}, {"except", SK_EXCEPT}, {"finally", SK_FINALLY},
-        {"raise", SK_RAISE}, {"as", SK_AS},
+        {"raise", SK_RAISE}, {"as", SK_AS}, {"using", SK_USING},
         {"del", SK_DEL}, {"and", SK_AND}, {"or", SK_OR}, {"not", SK_NOT}
     };
     size_t i;
@@ -1119,17 +1146,19 @@ static void sk_parse_definition(sk_parser *p, sk_stmt *stmt)
 static void sk_parse_range(sk_parser *p, sk_stmt *stmt)
 {
     sk_token range;
-    sk_expect(p, SK_LOCAL, "Expected for local");
+    stmt->as.range.local = sk_accept(p, SK_LOCAL);
     stmt->as.range.name = sk_expect(p, SK_NAME, "Expected a loop variable").text;
     sk_expect(p, SK_IN, "Expected in");
-    range = sk_expect(p, SK_NAME, "Expected range(start, stop)");
+    range = sk_expect(p, SK_NAME, "Expected range(start, stop) or range(start, stop, step)");
     if (!sk_word(range.text, "range"))
-        sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, range.line, "Expected range(start, stop)");
+        sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, range.line,
+                "Expected range(start, stop) or range(start, stop, step)");
     sk_expect(p, SK_LPAREN, "Expected (");
     stmt->as.range.start = sk_expression(p, 1, 0);
     sk_expect(p, SK_COMMA, "Expected a comma between range bounds");
     stmt->as.range.stop = sk_expression(p, 1, 0);
-    sk_expect(p, SK_RPAREN, "Expected )");
+    stmt->as.range.step = sk_accept(p, SK_COMMA) ? sk_expression(p, 1, 0) : NULL;
+    sk_expect(p, SK_RPAREN, "Expected ) after range arguments");
     stmt->as.range.body = sk_parse_block(p);
 }
 
@@ -1226,6 +1255,9 @@ static sk_stmt *sk_parse_statement(sk_parser *p)
     } else if (sk_accept(p, SK_RETURN)) {
         stmt->kind = SK_GIVE;
         stmt->as.expression = p->token.kind == SK_LINE ? NULL : sk_expression(p, 1, 0);
+    } else if (sk_accept(p, SK_USING)) {
+        stmt->kind = SK_IMPORT;
+        stmt->as.module = sk_expect(p, SK_NAME, "Expected a module name after using").text;
     } else if (sk_accept(p, SK_RAISE)) {
         stmt->kind = SK_THROW;
         stmt->as.expression = p->token.kind == SK_LINE ? NULL : sk_expression(p, 1, 0);
@@ -1276,8 +1308,8 @@ typedef enum sk_opcode {
     SK_OP_GET, SK_OP_SET, SK_OP_DELETE, SK_OP_CALL, SK_OP_POP, SK_OP_UNARY,
     SK_OP_BINARY, SK_OP_SHORT_AND, SK_OP_SHORT_OR, SK_OP_JUMP, SK_OP_IF_FALSE,
     SK_OP_SCOPE, SK_OP_LEAVE, SK_OP_LOCAL, SK_OP_STORE, SK_OP_CLOSURE,
-    SK_OP_INTEGER, SK_OP_RANGE_NEXT, SK_OP_TRY, SK_OP_RAISE, SK_OP_RERAISE,
-    SK_OP_RETURN, SK_OP_END, SK_OP_SHOW
+    SK_OP_INTEGER, SK_OP_RANGE_STEP, SK_OP_RANGE_NEXT, SK_OP_TRY, SK_OP_RAISE, SK_OP_RERAISE,
+    SK_OP_RETURN, SK_OP_END, SK_OP_SHOW, SK_OP_IMPORT
 } sk_opcode;
 
 typedef struct sk_try_code sk_try_code;
@@ -1298,6 +1330,7 @@ typedef struct sk_instruction {
         struct {
             sk_text name;
             size_t end;
+            int local;
         } range;
         const sk_try_code *attempt;
     } as;
@@ -1543,9 +1576,17 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
             sk_emit_instruction(c, SK_OP_INTEGER, line);
             sk_compile_expression(c, stmt->as.range.stop, 0);
             sk_emit_instruction(c, SK_OP_INTEGER, line);
+            if (stmt->as.range.step) {
+                sk_compile_expression(c, stmt->as.range.step, 0);
+                sk_emit_instruction(c, SK_OP_RANGE_STEP, line);
+            } else {
+                instruction = sk_emit_instruction(c, SK_OP_CONSTANT, line);
+                instruction->as.constant = sk_numeric(SK_VALUE_NUMBER, 1);
+            }
             start = c->code->count;
             instruction = sk_emit_instruction(c, SK_OP_RANGE_NEXT, line);
             instruction->as.range.name = stmt->as.range.name;
+            instruction->as.range.local = stmt->as.range.local;
             sk_compile_statements(c, stmt->as.range.body);
             sk_emit_instruction(c, SK_OP_LEAVE, line);
             sk_emit_index(c, SK_OP_JUMP, line, start);
@@ -1569,6 +1610,9 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
             else
                 sk_emit_instruction(c, SK_OP_CONSTANT, line)->as.constant = sk_none();
             sk_emit_instruction(c, SK_OP_RETURN, line);
+            break;
+        case SK_IMPORT:
+            sk_emit_instruction(c, SK_OP_IMPORT, line)->as.name = stmt->as.module;
             break;
         case SK_TRY_BLOCK:
             attempt = sk_compile_attempt(c, stmt);
@@ -1693,15 +1737,25 @@ static sk_binding *sk_declare(sk_vm *vm, sk_binding *locals, sk_text name,
     return binding;
 }
 
-static void sk_set_global(sk_vm *vm, sk_text name, sk_value value, size_t line)
+static sk_table *sk_script_globals(sk_vm *vm)
 {
-    sk_entry *entry = sk_find(&vm->globals, sk_string(name));
+    return vm->program && vm->program->globals ? vm->program->globals : &vm->globals;
+}
+
+static void sk_set_named(sk_vm *vm, sk_table *table, sk_text name, sk_value value, size_t line)
+{
+    sk_entry *entry = sk_find(table, sk_string(name));
     if (entry) {
         entry->value = value;
     } else {
         name = sk_copy_text(vm, name.bytes, name.length);
-        sk_append(vm, &vm->globals, sk_string(name), value, line);
+        sk_append(vm, table, sk_string(name), value, line);
     }
+}
+
+static void sk_set_global(sk_vm *vm, sk_text name, sk_value value, size_t line)
+{
+    sk_set_named(vm, sk_script_globals(vm), name, value, line);
 }
 
 static void sk_assign_name(sk_vm *vm, sk_binding *locals, sk_text name,
@@ -2102,6 +2156,7 @@ static sk_value sk_call_native(sk_vm *vm, sk_value function, const sk_value *arg
     size_t top = vm->stack_count;
     size_t i;
     snakelet_status status;
+    sk_fault fault;
     sk_value result = sk_none();
     for (i = 0; i < count; ++i)
         sk_push(vm, arguments[i], line);
@@ -2114,7 +2169,15 @@ static sk_value sk_call_native(sk_vm *vm, sk_value function, const sk_value *arg
     if (status != SNAKELET_OK) {
         if (status < SNAKELET_NAME_ERROR || status > SNAKELET_OUT_OF_MEMORY)
             status = SNAKELET_RUNTIME_ERROR;
-        sk_fail(vm, status, line, "Native function failed");
+        if (status == SNAKELET_OUT_OF_MEMORY)
+            sk_fail(vm, status, line, "Out of memory");
+        if (result.type != SK_VALUE_STRING)
+            sk_fail(vm, status, line, "Native function failed");
+        fault.status = status;
+        fault.line = line;
+        fault.message = result.as.string;
+        fault.program = vm->program;
+        sk_throw(vm, fault);
     }
     return result;
 }
@@ -2393,11 +2456,8 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
     size_t i;
     switch (function.type) {
     case SK_VALUE_PRINT:
-        for (i = 0; i < count; ++i) {
-            if (i)
-                sk_write(vm, " ", 1, line);
+        for (i = 0; i < count; ++i)
             sk_print_value(vm, arguments[i], line);
-        }
         sk_write(vm, "\n", 1, line);
         return result;
     case SK_VALUE_LEN:
@@ -2565,15 +2625,34 @@ static sk_entry *sk_require_entry(sk_vm *vm, sk_table *table, sk_value key, size
     return entry;
 }
 
+static void sk_undefined_name(sk_vm *vm, sk_text name, size_t line)
+{
+    static const char prefix[] = "Undefined name '";
+    sk_fault fault;
+    char *message;
+    if (name.length > (size_t)-1 - sizeof(prefix))
+        sk_fail(vm, SNAKELET_OUT_OF_MEMORY, line, "Out of memory");
+    fault.status = SNAKELET_NAME_ERROR;
+    fault.line = line;
+    fault.program = vm->program;
+    message = sk_alloc_text(vm, &fault.message, sizeof(prefix) + name.length, line);
+    memcpy(message, prefix, sizeof(prefix) - 1);
+    memcpy(message + sizeof(prefix) - 1, name.bytes, name.length);
+    message[fault.message.length - 1] = '\'';
+    sk_throw(vm, fault);
+}
+
 static sk_value sk_load_name(sk_vm *vm, sk_binding *locals, sk_text name, size_t line)
 {
     sk_binding *binding = sk_find_local(locals, name);
     sk_entry *entry;
     if (binding)
         return binding->value;
-    entry = sk_find(&vm->globals, sk_string(name));
+    entry = sk_find(sk_script_globals(vm), sk_string(name));
     if (!entry)
-        sk_fail(vm, SNAKELET_NAME_ERROR, line, "Name is not defined");
+        entry = sk_find(&vm->host_globals, sk_string(name));
+    if (!entry)
+        sk_undefined_name(vm, name, line);
     return entry->value;
 }
 
@@ -2584,6 +2663,8 @@ static sk_table *sk_new_table(sk_vm *vm, size_t line)
     table->count = table->capacity = 0;
     return table;
 }
+
+static void sk_import_module(sk_vm *vm, sk_text name, size_t line);
 
 static void sk_delete_entry(sk_table *table, sk_entry *entry)
 {
@@ -2610,7 +2691,7 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
     sk_fault fault;
     size_t line, default_count;
     int returned = 0;
-    double start, stop;
+    double start, stop, step;
 
     sk_push_roots(vm, &roots);
     roots.values = result;
@@ -2715,6 +2796,10 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
         case SK_OP_STORE:
             sk_assign_name(vm, locals, instruction->as.name, vm->stack[--vm->stack_count], line);
             break;
+        case SK_OP_IMPORT:
+            roots.locals = locals;
+            sk_import_module(vm, instruction->as.name, line);
+            break;
         case SK_OP_CLOSURE:
             function = (sk_function *)sk_allocate(vm, sizeof(*function), line, SK_HEAP_FUNCTION);
             function->code = instruction->as.closure.code;
@@ -2739,22 +2824,28 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
         case SK_OP_INTEGER:
             sk_integer(vm, vm->stack[vm->stack_count - 1], line);
             break;
+        case SK_OP_RANGE_STEP:
+            if (sk_integer(vm, vm->stack[vm->stack_count - 1], line) == 0)
+                sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Range step cannot be zero");
+            break;
         case SK_OP_RANGE_NEXT:
-            start = vm->stack[vm->stack_count - 2].as.number;
-            stop = vm->stack[vm->stack_count - 1].as.number;
-            if (start >= stop) {
-                vm->stack_count -= 2;
+            start = vm->stack[vm->stack_count - 3].as.number;
+            stop = vm->stack[vm->stack_count - 2].as.number;
+            step = vm->stack[vm->stack_count - 1].as.number;
+            if (step > 0 ? start >= stop : start <= stop) {
+                vm->stack_count -= 3;
                 ip = code->instructions + instruction->as.range.end;
                 break;
             }
-            if (start + 1 == start)
-                sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Range cannot advance");
-            vm->stack[vm->stack_count - 2].as.number = start + 1;
+            vm->stack[vm->stack_count - 3].as.number = start + step;
             roots.locals = locals;
             sk_collect_if_needed(vm);
             scopes[scopes_used++] = locals;
-            locals = sk_declare(vm, locals, instruction->as.range.name,
-                                sk_numeric(SK_VALUE_NUMBER, start), line);
+            value = sk_numeric(SK_VALUE_NUMBER, start);
+            if (instruction->as.range.local)
+                locals = sk_declare(vm, locals, instruction->as.range.name, value, line);
+            else
+                sk_set_global(vm, instruction->as.range.name, value, line);
             break;
         case SK_OP_TRY:
             roots.locals = locals;
@@ -2790,7 +2881,7 @@ finished:
 }
 
 static void sk_run_source(sk_vm *vm, const char *name, const char *source, size_t length,
-                          int interactive)
+                          int interactive, sk_table *globals)
 {
     sk_parser parser;
     sk_stmt *statements;
@@ -2809,6 +2900,7 @@ static void sk_run_source(sk_vm *vm, const char *name, const char *source, size_
     program->storage = NULL;
     program->syntax = NULL;
     program->name = NULL;
+    program->globals = globals;
     sk_push_roots(vm, &roots);
     roots.program = vm->program;
     vm->program = program;
@@ -2847,7 +2939,8 @@ static void sk_run_source(sk_vm *vm, const char *name, const char *source, size_
 /* Public operations which may allocate run behind a host error boundary. */
 typedef enum sk_host_action {
     SK_HOST_PUSH, SK_HOST_STRING, SK_HOST_TABLE, SK_HOST_GLOBAL,
-    SK_HOST_GET_KEY, SK_HOST_SET_KEY, SK_HOST_EVAL, SK_HOST_INTERACTIVE, SK_HOST_CALL
+    SK_HOST_GET_KEY, SK_HOST_SET_KEY, SK_HOST_EVAL, SK_HOST_INTERACTIVE, SK_HOST_CALL,
+    SK_HOST_MODULE
 } sk_host_action;
 
 typedef struct sk_host_request {
@@ -2858,6 +2951,7 @@ typedef struct sk_host_request {
     const char *bytes;
     const char *name;
     size_t count;
+    size_t line;
 } sk_host_request;
 
 static void sk_copy_error(snakelet_error *error, sk_fault fault)
@@ -2874,6 +2968,66 @@ static void sk_copy_error(snakelet_error *error, sk_fault fault)
     error->source[0] = '\0';
     if (fault.program && fault.program->name)
         strcpy(error->source, fault.program->name);
+}
+
+static void sk_module_error(sk_vm *vm, const char *prefix, sk_text name, size_t line)
+{
+    sk_fault fault;
+    size_t length = strlen(prefix);
+    char *message = sk_alloc_text(vm, &fault.message,
+                                  sk_text_add_size(vm, length, name.length, line), line);
+    memcpy(message, prefix, length);
+    memcpy(message + length, name.bytes, name.length);
+    fault.status = SNAKELET_RUNTIME_ERROR;
+    fault.line = line;
+    fault.program = vm->program;
+    sk_throw(vm, fault);
+}
+
+static void sk_load_module(sk_vm *vm, const sk_host_request *request)
+{
+    sk_import_frame frame;
+    sk_table *globals;
+    sk_text name = sk_static_text(request->name);
+    size_t top = vm->stack_count;
+    size_t base = vm->stack_base;
+    unsigned int depth = vm->call_depth;
+    snakelet_status status;
+    sk_entry *exported;
+    sk_value source;
+    sk_fault fault;
+
+    frame.name = name;
+    frame.previous = vm->imports;
+    vm->imports = &frame;
+    if (depth == SK_MAX_DEPTH)
+        sk_module_error(vm, "Too many nested imports while loading ", name, request->line);
+    vm->call_depth = depth + 1;
+    vm->stack_base = top;
+    status = vm->module_loader(vm, request->name, vm->module_context);
+    vm->stack_base = base;
+    source = vm->stack_count > top ? vm->stack[vm->stack_count - 1] : sk_none();
+    if (status == SNAKELET_OUT_OF_MEMORY)
+        sk_fail(vm, status, request->line, "Out of memory");
+    if (status != SNAKELET_OK) {
+        if (source.type != SK_VALUE_STRING)
+            sk_module_error(vm, "Cannot load module ", name, request->line);
+        fault.status = SNAKELET_RUNTIME_ERROR;
+        fault.line = request->line;
+        fault.program = vm->program;
+        fault.message = source.as.string;
+        sk_throw(vm, fault);
+    }
+    if (vm->stack_count != top + 1 || source.type != SK_VALUE_STRING)
+        sk_module_error(vm, "Module loader must supply source text for ", name, request->line);
+    globals = sk_new_table(vm, request->line);
+    sk_run_source(vm, request->name, source.as.string.bytes, source.as.string.length, 0, globals);
+    exported = sk_find(globals, sk_string(name));
+    if (!exported || exported->value.type != SK_VALUE_TABLE)
+        sk_module_error(vm, "Module must define a global table named ", name, request->line);
+    sk_set_named(vm, &vm->modules, name, exported->value, request->line);
+    vm->stack_count = top;
+    vm->imports = frame.previous;
 }
 
 static void sk_host_execute(sk_vm *vm, const sk_host_request *request)
@@ -2901,7 +3055,12 @@ static void sk_host_execute(sk_vm *vm, const sk_host_request *request)
         text.bytes = request->bytes;
         text.length = request->count;
         text.owner = NULL;
-        sk_set_global(vm, text, request->value, 0);
+        sk_set_named(vm, &vm->host_globals, text, request->value, 0);
+        {
+            sk_entry *global = sk_find(&vm->globals, sk_string(text));
+            if (global)
+                global->value = request->value;
+        }
         break;
     case SK_HOST_SET_KEY:
         sk_check_key(vm, request->key, 0);
@@ -2913,7 +3072,10 @@ static void sk_host_execute(sk_vm *vm, const sk_host_request *request)
         break;
     case SK_HOST_EVAL: case SK_HOST_INTERACTIVE:
         sk_run_source(vm, request->name, request->bytes, request->count,
-                      request->action == SK_HOST_INTERACTIVE);
+                      request->action == SK_HOST_INTERACTIVE, NULL);
+        break;
+    case SK_HOST_MODULE:
+        sk_load_module(vm, request);
         break;
     case SK_HOST_CALL:
         sk_call_from_stack(vm, request->count, 0);
@@ -2933,6 +3095,7 @@ static snakelet_status sk_host_protect(sk_vm *vm, const sk_host_request *request
     unsigned int depth = vm->call_depth;
     sk_roots *roots = vm->roots;
     sk_program *program = vm->program;
+    sk_import_frame *imports = vm->imports;
     sk_roots saved_fault;
     snakelet_status status = SNAKELET_OK;
     if (error) {
@@ -2957,12 +3120,51 @@ static snakelet_status sk_host_protect(sk_vm *vm, const sk_host_request *request
     vm->caught_fault = caught;
     vm->roots = roots;
     vm->program = program;
+    vm->imports = imports;
     vm->stack_base = base;
     vm->call_depth = depth;
     if (request->action == SK_HOST_EVAL || request->action == SK_HOST_INTERACTIVE ||
         request->action == SK_HOST_CALL)
         sk_collect_if_needed(vm);
     return status;
+}
+
+static void sk_import_module(sk_vm *vm, sk_text name, size_t line)
+{
+    sk_entry *entry = sk_find(&vm->modules, sk_string(name));
+    sk_import_frame *frame;
+    sk_host_request request;
+    sk_text terminated;
+    char *bytes;
+    if (!entry) {
+        entry = sk_find(&vm->host_globals, sk_string(name));
+        if (!entry || entry->value.type != SK_VALUE_TABLE) {
+            for (frame = vm->imports; frame; frame = frame->previous) {
+                if (sk_text_equal(name, frame->name))
+                    sk_module_error(vm, "Circular import of module ", name, line);
+            }
+            if (!vm->module_loader)
+                sk_module_error(vm, "No module loader for ", name, line);
+            bytes = sk_alloc_text(vm, &terminated, sk_text_add_size(vm, name.length, 1, line), line);
+            memcpy(bytes, name.bytes, name.length);
+            bytes[name.length] = '\0';
+            sk_push(vm, sk_string(terminated), line);
+            request.action = SK_HOST_MODULE;
+            request.name = bytes;
+            request.line = line;
+            if (sk_host_protect(vm, &request, NULL) != SNAKELET_OK)
+                sk_throw(vm, vm->fault);
+            --vm->stack_count;
+            entry = sk_find(&vm->modules, sk_string(name));
+        }
+    }
+    sk_set_global(vm, name, entry->value, line);
+}
+
+void snakelet_set_module_loader(snakelet_vm *vm, snakelet_module_loader loader, void *context)
+{
+    vm->module_loader = loader;
+    vm->module_context = context;
 }
 
 static void *sk_libc_alloc(void *context, void *block, size_t old_size, size_t new_size)
@@ -3260,6 +3462,8 @@ snakelet_status snakelet_get_global(snakelet_vm *vm, const char *name)
     text.bytes = name;
     text.length = strlen(name);
     entry = sk_find(&vm->globals, sk_string(text));
+    if (!entry)
+        entry = sk_find(&vm->host_globals, sk_string(text));
     return entry ? sk_host_push(vm, entry->value) : SNAKELET_NAME_ERROR;
 }
 

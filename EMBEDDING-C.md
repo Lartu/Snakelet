@@ -69,7 +69,20 @@ A native function is a `snakelet_native_fn`. It takes the VM and the context
 pointer you provide to `snakelet_push_native`. Its arguments are the
 initial values in its stack window. Leave those in place and either push
 one result or return without a result to give the script `None`. Return
-`SNAKELET_OK` for success or an error status for failure.
+`SNAKELET_OK` for success or an error status for failure. Push a string
+before returning an error status to supply the script’s error message.
+
+Group host functions in a named table. Build it with
+`snakelet_push_table`, store native functions with `snakelet_set_key`,
+and expose the finished table with `snakelet_set_global`. For example,
+the runner makes console input available as `snek.accept()`.
+
+To support `using name`, call `snakelet_set_module_loader(vm, loader,
+context)`. The loader receives the VM, the module name as a
+NUL-terminated string, and your context. Push one source string with
+`snakelet_push_string` and return `SNAKELET_OK`. If the module is
+unavailable, return `SNAKELET_RUNTIME_ERROR` with an optional message
+string. Snakelet manages execution, isolation, and caching.
 
 The [moving sprite example](examples/moving-sprite.c) binds a native draw
 function, retains a closure after loading the script, and invokes it

@@ -1,0 +1,6 @@
+def imported_function(message):
+    print("Hi there! This is an imported function with an important message:")
+    print(message, "!!")
+
+lib = []
+lib.imported_function = imported_function

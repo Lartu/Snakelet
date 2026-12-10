@@ -1,0 +1,13 @@
+def fibo(n):
+  if n == 0:
+    return 0
+  else:
+    local x = 0
+    local y = 1
+    for local i in range(1, n - 1):
+      local z = x + y
+      x = y
+      y = z
+    return y
+
+print(fibo(10))

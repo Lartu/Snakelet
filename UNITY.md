@@ -20,6 +20,19 @@ Transform. It runs the script once during `Awake`. It calls `start()` in
 `Start`, and passes elapsed seconds to `update(dt)`, `fixed_update(dt)`,
 and `late_update(dt)` if the script defines them.
 
+### Load script packages
+
+Add your package TextAssets to the component’s **Packages** list. For
+example, assign an asset named `enemies.txt` that defines a global table
+called `enemies`. Add `using enemies` to your main script, then call
+`enemies.spawn()` if the package provides it. The name is case-sensitive
+and comes from the TextAsset’s name in Unity, without the file extension.
+
+Packages load when first used and stay cached for the life of that VM.
+Reload the main script to pick up changes to a package that is already
+loaded. Each **Snakelet Behaviour** has its own VM and package cache.
+See [Using modules](LANGUAGE-REFERENCE.md#using-modules) for package code.
+
 ### Swap scripts during Play Mode
 
 Change the component’s **Script** field in the Inspector. The new asset
@@ -46,7 +59,7 @@ Scene handles while the component is enabled.
 
 ```text
 def on_scene_change(previous, current):
-    print("Active scene:", unity.get(current, "name"))
+    print("Active scene: ", unity.get(current, "name"))
 ```
 
 An additive scene load triggers this hook when it changes the active

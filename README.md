@@ -17,6 +17,59 @@ Try `2 + 2` at the prompt. Enter a blank line to finish a block and press
 Ctrl+D on macOS or Linux to exit. To run a file, use
 `./snek examples/table-keys.txt`.
 
+### Use the `snek` table
+
+The command-line runner provides its console, file, and system functions
+in the `snek` table. `snek.accept()` reads one line of text from standard
+input. Pass a prompt to show it before reading.
+
+```text
+local name = snek.accept("What's your name? ")
+if name != None:
+    print("Hello, " + name + "!")
+```
+
+The returned line has no line ending. A blank line gives `""`, and an
+end-of-file before any input gives `None`. To read everything through
+end-of-file, use `snek.accept("", True)`. This keeps the line breaks and
+returns `""` if there’s no input left.
+
+To pipe input to a script, run it by filename, as in
+`./snek script.snek < input.txt`. The command `./snek -` reads the script
+itself from standard input.
+
+| Function | Result |
+| --- | --- |
+| `snek.file_read(path)` | Read the file into a string. |
+| `snek.file_write(path, text)` | Create a file or replace its contents. |
+| `snek.file_append(path, text)` | Add to a file, creating it if needed. |
+| `snek.file_exists(path)` | Check whether a file or directory exists. |
+| `snek.file_list(path)` | Return a zero-indexed table of entry names in filesystem order. |
+| `snek.file_mkdir(path)` | Create one directory. Its parent must already exist. |
+| `snek.file_rename(old, new)` | Rename or move a file or directory. |
+| `snek.file_remove(path)` | Remove a file or an empty directory. |
+| `snek.path_join(first, second, ...)` | Join components with the platform’s separator. An absolute component starts a new path. |
+| `snek.sys_cwd()` | Return the absolute working directory. |
+| `snek.sys_location()` | Return the absolute directory of the script, or `None` in the REPL or when running from standard input. |
+| `snek.sys_args()` | Return the arguments after the script filename as a zero-indexed table. |
+| `snek.sys_env(name)` | Return an environment variable’s value, or `None` if it’s unset. |
+| `snek.sys_exit(code = 0)` | Exit the runner immediately with a whole-number status from 0 to 255. |
+
+Relative paths start from the working directory. To find files next to
+the script, use its location.
+
+```text
+local config = snek.path_join(snek.sys_location(), "assets", "config.txt")
+local settings = snek.file_read(config)
+```
+
+A failed file operation raises `RuntimeError`. The message gives the
+operation, path, and operating system error.
+
+Use `using enemies` to load `enemies.sn` from the main script’s directory.
+In the REPL or with `snek -`, modules are found in the working directory.
+See [Using modules](LANGUAGE-REFERENCE.md#using-modules) for an example.
+
 - Start with the [language reference](LANGUAGE-REFERENCE.md) or try the
   [table keys example](examples/table-keys.txt).
 - Use the [C guide](EMBEDDING-C.md) to embed the single C89 header.

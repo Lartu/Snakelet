@@ -7,6 +7,7 @@ namespace Snakelet
     public sealed class SnakeletBehaviour : MonoBehaviour
     {
         [SerializeField] private TextAsset script = null;
+        [SerializeField] private TextAsset[] packages = new TextAsset[0];
         private ScriptInstance active;
         // Remember failed attempts too, so a broken asset is tried once per change.
         private TextAsset attemptedAsset;
@@ -121,6 +122,7 @@ namespace Snakelet
                 if (asset != null)
                 {
                     candidate = new ScriptInstance(new Vm(message => Debug.Log(message, this)), name);
+                    candidate.Vm.ModuleLoader = LoadPackage;
                     candidate.Vm.SetGlobal("self", new HostHandle(gameObject));
                     candidate.Vm.SetGlobal("transform", new HostHandle(transform));
                     candidate.Vm.Evaluate(source, name);
@@ -147,6 +149,20 @@ namespace Snakelet
                 if (candidate != null) candidate.Bindings.Dispose();
                 reloading = false;
             }
+        }
+
+        private string LoadPackage(string name)
+        {
+            if (packages == null) return null;
+            TextAsset match = null;
+            foreach (var asset in packages)
+            {
+                if (asset == null || asset.name != name) continue;
+                if (match != null)
+                    throw new System.InvalidOperationException("More than one package has this asset name");
+                match = asset;
+            }
+            return match == null ? null : match.text;
         }
 
         private void Update()

@@ -62,10 +62,11 @@ print(numbers[len(numbers) - 1])  # 98
   and `None` count as false.
   Every other value counts as true, including `0`.
 - **Control flow.** Start with `if`, `else`, `while`, and
-  `for local i in range(start, stop)`. For this first version, `range` is
-  part of the loop form. It counts up in whole numbers and stops before
-  `stop`, without making a table of numbers. Each iteration has its own
-  loop variable. `while` checks its condition before each iteration.
+  `for i in range(start, stop)`. The loop counts up by one or takes a
+  third argument to step by a different amount. A negative step counts
+  down. The loop excludes `stop`. Use `for local i` to give each iteration
+  its own binding, or `for i` to write to the global `i`. `range` is
+  part of the loop form. `while` checks its condition before each iteration.
 - **Functions.** `def` defines a function. `return expression` returns one
   value, and reaching the end returns `None`. Calls work inside expressions
   and take commas between arguments. Trailing parameters can have defaults.
@@ -145,7 +146,7 @@ def load_sprite(sprites, name):
     except KeyError:
         return sprites["placeholder"]
     finally:
-        print("Finished looking up", name)
+        print("Finished looking up ", name)
 ```
 
 `try` needs an `except` block, a `finally` block, or both. An

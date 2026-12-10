@@ -5,4 +5,4 @@ inventory["gem"] = 1
 local names = keys(inventory)
 for local i in range(0, len(names)):
     local name = names[i]
-    print(name, inventory[name])
+    print(name, " ", inventory[name])
