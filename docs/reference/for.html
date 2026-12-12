@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>for / range · Snakelet Reference</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wrap top">
+<a class="brand" href="../index.html"><img class="brand-icon" src="../../images/snakelet_logo.png" alt="" width="800" height="505">Snakelet</a>
+<nav aria-label="Site"><a href="../index.html">Reference index</a><a href="../writing-guide.html">Writing guide</a><a href="../conditions.html">Conditions</a><a href="../hosts.html">Hosts</a></nav>
+</div>
+</header>
+<main class="wrap article" id="main">
+<a class="back" href="../index.html#conditions-and-loops">← Back to reference index</a>
+<p class="group">Conditions, operators, and loops</p>
+<h1><code>for / range</code></h1>
+<p class="lead">Count up or down by a whole-number step.</p>
+<section><h2>Syntax</h2><pre><code>for i in range(start, stop):
+    statement
+
+for local i in range(start, stop, step):
+    statement</code></pre></section>
+<section><h2>Example</h2><pre><code>for local i in range(3, 0, -1):
+    print(i)</code></pre></section>
+<aside class="note"><h2>What to know</h2><p>The stop value is excluded. The default step is 1 and a zero step raises <code>ValueError</code>. Bounds and step are evaluated once. <code>for local i</code> creates a fresh local for each iteration. <code>for i</code> writes to the global <code>i</code>. A loop with no iterations makes no assignment.</p></aside>
+<p class="guide-link">See also <a href="../reference/while.html"><code>while</code></a>, <a href="../reference/local.html"><code>local and assignment</code></a>.</p>
+<p class="guide-link"><a href="../conditions.html">Conditions guide</a></p>
+<nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="while.html"><code>while</code></a></span><span>Next <a href="def.html"><code>def and calls</code></a></span></nav>
+
+</main>
+<footer class="wrap footer"><a class="button secondary" href="../index.html">Reference index</a></footer>
+</body>
+</html>

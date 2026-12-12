@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snakelet writing guide · Snakelet Reference</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wrap top">
+<a class="brand" href="index.html"><img class="brand-icon" src="../images/snakelet_logo.png" alt="" width="800" height="505">Snakelet</a>
+<nav aria-label="Site"><a href="index.html">Reference index</a><a href="writing-guide.html" aria-current="page">Writing guide</a><a href="conditions.html">Conditions</a><a href="hosts.html">Hosts</a></nav>
+</div>
+</header>
+<main class="wrap article" id="main">
+<h1>Snakelet writing guide</h1>
+<p class="lead">Snakelet is a small scripting language for command-line tools and games. Start with one plain-text file, then add a function or a module when your script needs it.</p>
+<nav class="jump" aria-label="On this page"><a href="#first-file">Write your first script</a><a href="#blocks">Read the shape of a script</a><a href="#tables">Keep related values in a table</a><a href="#functions">Give an action a name</a><a href="#modules">Share a function between scripts</a><a href="#errors">Make an error useful</a></nav><section id="first-file">
+<h2>Write your first script</h2>
+<p>Save this as <code>hello.sn</code>.</p><pre><code>local name = "Little dino"
+print("Hello, ", name, "!")</code></pre><p>From the Snakelet repository, build and run it.</p><pre><code>cc -std=c89 -pedantic-errors snek.c -lm -o snek
+./snek hello.sn</code></pre><p>You should see <code>Hello, Little dino!</code>. Start <code>./snek</code> without a filename for the interactive prompt. Type <code>2 + 2</code> and press Enter to see <code>4</code>. Enter a blank line after an indented block to run it.</p>
+</section>
+<section id="blocks">
+<h2>Read the shape of a script</h2>
+<p>Snakelet reads one statement per line. A block starts after a header ending in <code>:</code>. Indent the lines that belong to it with spaces. Four spaces per level works well.</p><pre><code>local eggs = 2
+if eggs &gt; 0:
+    print("Found ", eggs, " eggs!")
+print("Back on the trail.")</code></pre><p>The first print runs only when the condition passes. The second lines up with the <code>if</code>, so it runs after the block. Use <code>#</code> to leave a comment.</p><p>See <a href="conditions.html">Conditions and loops</a> for comparisons, truthiness, and counting in either direction.</p>
+</section>
+<section id="tables">
+<h2>Keep related values in a table</h2>
+<pre><code>local bag = ["coin", "gem"]
+bag.quest = None
+print(bag[0])            # coin
+print("quest" in bag)   # True
+del bag.quest</code></pre><p>Table literals give their values numeric keys starting at 0. A string key can have a name like <code>quest</code>. A present key can hold <code>None</code>. Check a key with <code>in</code> before reading it when you’re unsure it exists.</p><p>Use <code>local</code> when a name belongs in the current block only. Assigning or passing a table shares it with the new name.</p>
+</section>
+<section id="functions">
+<h2>Give an action a name</h2>
+<pre><code>def greet(name, greeting = "Hello"):
+    return greeting + ", " + name + "!"
+
+print(greet("Dino"))
+print(greet("Dino", "Welcome"))</code></pre><p>The arguments are positional and separated by commas. Put required parameters first. A trailing default is evaluated when the definition runs. If a default creates a table, calls that omit that argument share the table.</p><p>A function can return a value, and an inner function can keep access to the local names it captured.</p>
+</section>
+<section id="modules">
+<h2>Share a function between scripts</h2>
+<p class="example-file"><code>eggs.sn</code></p><pre><code>eggs = []
+local count = 0
+
+def collect():
+    count = count + 1
+    return count
+
+eggs.collect = collect</code></pre><p class="example-file"><code>main.sn</code></p><pre><code>using eggs
+print(eggs.collect())  # 1
+print(eggs.collect())  # 2</code></pre><p>Save both files in the same folder and run <code>./snek main.sn</code>. The module supplies the global table named <code>eggs</code>. Its other names stay private, and the VM shares the same table on later imports.</p>
+</section>
+<section id="errors">
+<h2>Make an error useful</h2>
+<p>Start with the filename, line number, and message. <code>Undefined name 'score'</code> can mean the name was misspelled or declared inside a block that has already ended.</p><pre><code>try:
+    print(number("lots"))
+except ValueError:
+    print("Please enter a number.")</code></pre><p>Catch errors you know how to handle. See <a href="reference/try.html"><code>try / except / finally</code></a> for cleanup and <a href="reference/raise.html"><code>raise</code></a> for reporting your own errors.</p>
+</section>
+</main>
+<footer class="wrap footer"><a class="button secondary" href="index.html">Reference index</a></footer>
+</body>
+</html>

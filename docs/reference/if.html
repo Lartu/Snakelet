@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>if / else · Snakelet Reference</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wrap top">
+<a class="brand" href="../index.html"><img class="brand-icon" src="../../images/snakelet_logo.png" alt="" width="800" height="505">Snakelet</a>
+<nav aria-label="Site"><a href="../index.html">Reference index</a><a href="../writing-guide.html">Writing guide</a><a href="../conditions.html">Conditions</a><a href="../hosts.html">Hosts</a></nav>
+</div>
+</header>
+<main class="wrap article" id="main">
+<a class="back" href="../index.html#conditions-and-loops">← Back to reference index</a>
+<p class="group">Conditions, operators, and loops</p>
+<h1><code>if / else</code></h1>
+<p class="lead">Run a block when a condition is true, with an optional fallback.</p>
+<section><h2>Syntax</h2><pre><code>if condition:
+    statement
+else:
+    statement</code></pre></section>
+<section><h2>Example</h2><pre><code>local lives = 2
+if lives &gt; 0:
+    print("Ready!")
+else:
+    print("Game over")</code></pre></section>
+<aside class="note"><h2>What to know</h2><p>Only <code>None</code> and <code>False</code> count as false. The <code>else</code> header lines up with <code>if</code>.</p></aside>
+<p class="guide-link">See also <a href="../reference/comparison.html"><code>==, !=, &lt;, &lt;=, &gt;, &gt;=</code></a>, <a href="../reference/logic.html"><code>not / and / or</code></a>, <a href="../reference/indentation.html"><code>Indentation</code></a>.</p>
+<p class="guide-link"><a href="../conditions.html">Conditions guide</a></p>
+<nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="del.html"><code>del</code></a></span><span>Next <a href="comparison.html"><code>==, !=, &lt;, &lt;=, &gt;, &gt;=</code></a></span></nav>
+
+</main>
+<footer class="wrap footer"><a class="button secondary" href="../index.html">Reference index</a></footer>
+</body>
+</html>

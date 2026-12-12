@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference index · Snakelet Reference</title>
+<link rel="stylesheet" href="style.css">
+<script src="filter.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wrap top">
+<a class="brand" href="index.html"><img class="brand-icon" src="../images/snakelet_logo.png" alt="" width="800" height="505">Snakelet</a>
+<nav aria-label="Site"><a href="index.html" aria-current="page">Reference index</a><a href="writing-guide.html">Writing guide</a><a href="conditions.html">Conditions</a><a href="hosts.html">Hosts</a></nav>
+</div>
+</header>
+<main class="wrap directory" id="main">
+<h1>Snakelet reference</h1>
+<p class="lead">Look up language features, built-in functions, and <code>snek</code> commands.</p>
+<div class="guide-links"><a class="button" href="writing-guide.html">Write your first script</a><a class="button secondary" href="hosts.html">Run and embed Snakelet</a></div>
+<div class="search" hidden>
+<label for="filter">Find a reference entry</label>
+<input type="search" id="filter" placeholder="Try split, file or loop" autocomplete="off" aria-describedby="search-status">
+<span id="search-status" role="status"></span>
+</div>
+<nav class="jump" aria-label="On this page"><a href="#language">Language basics</a><a href="#conditions-and-loops">Conditions, operators, and loops</a><a href="#functions-and-modules">Functions, modules, and errors</a><a href="#values-and-text">Text, values, and tables</a><a href="#math">Math</a><a href="#runner">Command-line runner</a></nav>
+<section class="command-group" id="language">
+<h2>Language basics</h2>
+<ul class="cards">
+<li><a href="reference/comments.html"><code># (comment)</code><span>Leave a note on its own line or after a statement.</span></a></li>
+<li data-search="spaces whitespace tab dedent"><a href="reference/indentation.html"><code>Indentation</code><span>Use spaces to show which lines belong to a block.</span></a></li>
+<li><a href="reference/values.html"><code>Values and literals</code><span>Write numbers, strings, booleans, empty values and tables.</span></a></li>
+<li data-search="scope global variable set"><a href="reference/local.html"><code>local and assignment</code><span>Give a value a name or update an existing binding.</span></a></li>
+<li data-search="dictionary array index bracket dot fields"><a href="reference/tables.html"><code>Tables and indexing</code><span>Store values under string or whole-number keys.</span></a></li>
+<li data-search="delete remove key"><a href="reference/del.html"><code>del</code><span>Remove a key from a table.</span></a></li>
+</ul>
+</section>
+
+<section class="command-group" id="conditions-and-loops">
+<h2>Conditions, operators, and loops</h2>
+<ul class="cards">
+<li data-search="branch decision truthiness"><a href="reference/if.html"><code>if / else</code><span>Run a block when a condition is true, with an optional fallback.</span></a></li>
+<li data-search="equals equal comparison greater less"><a href="reference/comparison.html"><code>==, !=, &lt;, &lt;=, &gt;, &gt;=</code><span>Compare values for equality or numbers by order.</span></a></li>
+<li data-search="short circuit boolean"><a href="reference/logic.html"><code>not / and / or</code><span>Flip a condition or combine it with another.</span></a></li>
+<li data-search="contains membership key dictionary"><a href="reference/membership.html"><code>in / not in</code><span>Check whether a table has a key.</span></a></li>
+<li data-search="add subtract multiply divide modulo concatenate precedence"><a href="reference/arithmetic.html"><code>+, -, *, /, %</code><span>Do arithmetic or join two strings with +.</span></a></li>
+<li data-search="loop repeat"><a href="reference/while.html"><code>while</code><span>Repeat a block while a condition stays true.</span></a></li>
+<li data-search="loop countdown iteration"><a href="reference/for.html"><code>for / range</code><span>Count up or down by a whole-number step.</span></a></li>
+</ul>
+</section>
+
+<section class="command-group" id="functions-and-modules">
+<h2>Functions, modules, and errors</h2>
+<ul class="cards">
+<li data-search="parameters closure default argument"><a href="reference/def.html"><code>def and calls</code><span>Define a function, then call it with positional arguments.</span></a></li>
+<li data-search="result function exit"><a href="reference/return.html"><code>return</code><span>End a function and send a value back to its caller.</span></a></li>
+<li data-search="import package library load"><a href="reference/using.html"><code>using</code><span>Load a module and make its namesake table available.</span></a></li>
+<li data-search="exception catch cleanup error"><a href="reference/try.html"><code>try / except / finally</code><span>Handle an expected error and run cleanup.</span></a></li>
+<li data-search="throw reraising exception"><a href="reference/raise.html"><code>raise</code><span>Report a script error or pass along a caught error.</span></a></li>
+</ul>
+</section>
+
+<section class="command-group" id="values-and-text">
+<h2>Text, values, and tables</h2>
+<ul class="cards">
+<li data-search="display console log output"><a href="reference/print.html"><code>print()</code><span>Write values and end the line.</span></a></li>
+<li data-search="count size character length"><a href="reference/len.html"><code>len()</code><span>Count the keys in a table or the Unicode code points in a string.</span></a></li>
+<li data-search="dictionary enumerate"><a href="reference/keys.html"><code>keys()</code><span>Take a snapshot of the keys in a table.</span></a></li>
+<li data-search="string convert format"><a href="reference/str.html"><code>str()</code><span>Turn a value into text.</span></a></li>
+<li data-search="parse numeric float convert"><a href="reference/number.html"><code>number()</code><span>Read a number from text or pass a number through.</span></a></li>
+<li data-search="inspect typename datatype"><a href="reference/type.html"><code>type()</code><span>Get the name of a value’s type as a string.</span></a></li>
+<li data-search="substring slice"><a href="reference/substr.html"><code>substr()</code><span>Take part of a string starting at a zero-based position.</span></a></li>
+<li data-search="search match index substring"><a href="reference/find.html"><code>find()</code><span>Find the first occurrence of literal text.</span></a></li>
+<li data-search="delimiter maxsplit tokenize"><a href="reference/split.html"><code>split()</code><span>Break text into a zero-indexed table using a literal separator.</span></a></li>
+<li data-search="delimiter concatenate"><a href="reference/join.html"><code>join()</code><span>Put a separator between the strings in a table.</span></a></li>
+<li data-search="substitute remove"><a href="reference/replace.html"><code>replace()</code><span>Replace every non-overlapping occurrence of literal text.</span></a></li>
+<li data-search="strip whitespace"><a href="reference/trim.html"><code>trim()</code><span>Remove Unicode whitespace from both ends of a string.</span></a></li>
+</ul>
+</section>
+
+<section class="command-group" id="math">
+<h2>Math</h2>
+<ul class="cards">
+<li><a href="reference/min.html"><code>min()</code><span>Find the smallest of two or more numbers.</span></a></li>
+<li><a href="reference/max.html"><code>max()</code><span>Find the largest of two or more numbers.</span></a></li>
+<li><a href="reference/abs.html"><code>abs()</code><span>Get a number’s distance from zero.</span></a></li>
+<li><a href="reference/floor.html"><code>floor()</code><span>Round down to the greatest integer at or below the value.</span></a></li>
+<li><a href="reference/ceil.html"><code>ceil()</code><span>Round up to the smallest integer at or above the value.</span></a></li>
+<li><a href="reference/sqrt.html"><code>sqrt()</code><span>Find the square root of a number.</span></a></li>
+<li><a href="reference/sin.html"><code>sin()</code><span>Find the sine of an angle in radians.</span></a></li>
+<li><a href="reference/cos.html"><code>cos()</code><span>Find the cosine of an angle in radians.</span></a></li>
+<li><a href="reference/atan2.html"><code>atan2()</code><span>Find the angle of a vector in radians.</span></a></li>
+</ul>
+</section>
+
+<section class="command-group" id="runner">
+<h2>Command-line runner</h2>
+<ul class="cards">
+<li data-search="console stdin input prompt EOF"><a href="reference/accept.html"><code>snek.accept()</code><span>Read text from standard input.</span></a></li>
+<li data-search="open read file disk"><a href="reference/file-read.html"><code>snek.file_read()</code><span>Read the contents of a file into a string.</span></a></li>
+<li data-search="save overwrite disk"><a href="reference/file-write.html"><code>snek.file_write()</code><span>Create a file or replace its contents.</span></a></li>
+<li data-search="add write log file"><a href="reference/file-append.html"><code>snek.file_append()</code><span>Add text to a file, creating the file if needed.</span></a></li>
+<li data-search="check missing path directory"><a href="reference/file-exists.html"><code>snek.file_exists()</code><span>Check whether a file or directory exists.</span></a></li>
+<li data-search="directory list names folder"><a href="reference/file-list.html"><code>snek.file_list()</code><span>Get the entry names in a directory.</span></a></li>
+<li data-search="make create folder directory"><a href="reference/file-mkdir.html"><code>snek.file_mkdir()</code><span>Create one directory.</span></a></li>
+<li data-search="move rename folder"><a href="reference/file-rename.html"><code>snek.file_rename()</code><span>Rename or move a file or directory.</span></a></li>
+<li data-search="delete folder unlink rmdir"><a href="reference/file-remove.html"><code>snek.file_remove()</code><span>Remove a file or an empty directory.</span></a></li>
+<li data-search="filesystem separator combine"><a href="reference/path-join.html"><code>snek.path_join()</code><span>Join two or more components of a filesystem path.</span></a></li>
+<li data-search="pwd current directory"><a href="reference/sys-cwd.html"><code>snek.sys_cwd()</code><span>Get the absolute working directory.</span></a></li>
+<li data-search="script directory filename"><a href="reference/sys-location.html"><code>snek.sys_location()</code><span>Get the absolute directory containing the main script.</span></a></li>
+<li data-search="argv command line arguments"><a href="reference/sys-args.html"><code>snek.sys_args()</code><span>Get the arguments after the script filename.</span></a></li>
+<li data-search="environment getenv"><a href="reference/sys-env.html"><code>snek.sys_env()</code><span>Read an environment variable.</span></a></li>
+<li data-search="quit terminate status"><a href="reference/sys-exit.html"><code>snek.sys_exit()</code><span>Exit the runner immediately with a status code.</span></a></li>
+</ul>
+</section>
+
+
+
+</main>
+<footer class="wrap footer"><a class="button secondary" href="index.html">Reference index</a></footer>
+</body>
+</html>

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conditions and loops · Snakelet Reference</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wrap top">
+<a class="brand" href="index.html"><img class="brand-icon" src="../images/snakelet_logo.png" alt="" width="800" height="505">Snakelet</a>
+<nav aria-label="Site"><a href="index.html">Reference index</a><a href="writing-guide.html">Writing guide</a><a href="conditions.html" aria-current="page">Conditions</a><a href="hosts.html">Hosts</a></nav>
+</div>
+</header>
+<main class="wrap article" id="main">
+<h1>Conditions and loops</h1>
+<p class="lead">Check a value, combine a few checks, then use the result to decide what your script should do.</p>
+<nav class="jump" aria-label="On this page"><a href="#branches">Make one decision</a><a href="#truth">Know what counts as false</a><a href="#combine">Combine checks with and, or, and not</a><a href="#operators">Check the order of operators</a><a href="#loops">Repeat while a condition or counter allows it</a></nav><section id="branches">
+<h2>Make one decision</h2>
+<pre><code>local eggs = 2
+if eggs &gt;= 2:
+    print("Breakfast is ready!")
+else:
+    print("Look for more eggs.")</code></pre><p>Indent the body under each header. The <code>else</code> block can be left out. A tab in leading whitespace raises a syntax error.</p>
+</section>
+<section id="truth">
+<h2>Know what counts as false</h2>
+<p>Only <code>False</code> and <code>None</code> are false. The number <code>0</code>, an empty string, and an empty table are all true. Use an explicit comparison to test for those values.</p><pre><code>local eggs = []
+if len(eggs) == 0:
+    print("The basket is empty.")</code></pre>
+</section>
+<section id="combine">
+<h2>Combine checks with and, or, and not</h2>
+<pre><code>local bag = []
+bag.coins = 3
+
+if "coins" in bag and bag.coins &gt;= 2:
+    print("You can afford it.")
+
+local name = None
+print(name or "Guest")</code></pre><p>The first condition checks that the key exists before reading it. <code>and</code> can skip the right side when the left is false. <code>or</code> can skip the right side when the left is true. Both return the value they kept. <code>not</code> returns a boolean.</p>
+</section>
+<section id="operators">
+<h2>Check the order of operators</h2>
+<p>This table starts with the operations that bind most tightly. Use parentheses to make the grouping clear.</p><div class="table-wrap"><table><thead><tr><th scope="col">Forms</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td><code>f(x)</code>, <code>t[key]</code>, <code>t.field</code></td><td>Call, index, field access</td></tr><tr><td><code>-x</code></td><td>Negate a number</td></tr><tr><td><code>*</code>, <code>/</code>, <code>%</code></td><td>Multiply, divide, remainder</td></tr><tr><td><code>+</code>, <code>-</code></td><td>Add or subtract. Plus also joins strings.</td></tr><tr><td><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>in</code>, <code>not in</code></td><td>Compare values or check a table key</td></tr><tr><td><code>not</code></td><td>Invert truthiness</td></tr><tr><td><code>and</code></td><td>Keep the first false value, or evaluate the right side</td></tr><tr><td><code>or</code></td><td>Keep the first true value, or evaluate the right side</td></tr></tbody></table></div><p>Use <code>and</code> to combine comparisons, as in <code>x &gt; 0 and x &lt; 10</code>.</p>
+</section>
+<section id="loops">
+<h2>Repeat while a condition or counter allows it</h2>
+<pre><code>local lives = 2
+while lives &gt; 0:
+    print(lives)
+    lives = lives - 1
+
+for local step in range(3, 0, -1):
+    print(step)</code></pre><p>The countdown prints 3, 2, and 1. The stop is excluded. The loop variable in <code>for local step</code> stays inside the loop. Write <code>for step</code> to update a global named <code>step</code>.</p><p>See <a href="reference/for.html"><code>for / range</code></a> for the step and bound rules.</p>
+</section>
+</main>
+<footer class="wrap footer"><a class="button secondary" href="index.html">Reference index</a></footer>
+</body>
+</html>

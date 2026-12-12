@@ -7,7 +7,7 @@ supplies the functions and objects the script can work with.
 
 The [language reference](LANGUAGE-REFERENCE.md) covers the syntax and
 runtime rules shared by the C and C# implementations. The
-[C guide](EMBEDDING-C.md) and [C# and Unity guide](EMBEDDING-CSHARP.md)
+[C guide](EMBEDDING-C.md) and [C# guide](EMBEDDING-CSHARP.md)
 show how to put Snakelet inside a program of your own.
 
 ## Run Snakelet in a terminal
@@ -303,11 +303,9 @@ execute the same workload.
   script functions from C and C++ hosts. The moving sprite example shows
   how a C host can retain a script callback across frames.
 - [The managed C# runtime](csharp/Snakelet.cs) runs the same scripts and
-  can be imported directly into Unity. Its sprite example was verified in
-  Unity 2022.3 Play Mode by checking that a `Transform` moved over
-  successive frames.
+  lets a C# host provide functions, values, and module source.
 - The [language reference](LANGUAGE-REFERENCE.md), [C embedding guide](EMBEDDING-C.md),
-  and [C# and Unity guide](EMBEDDING-CSHARP.md) include working examples.
+  and [C# embedding guide](EMBEDDING-CSHARP.md) include working examples.
 
 Modules, metatables, classes, coroutines, and a game library can wait for
 scripts that need them.

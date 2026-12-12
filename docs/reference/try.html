@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>try / except / finally · Snakelet Reference</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wrap top">
+<a class="brand" href="../index.html"><img class="brand-icon" src="../../images/snakelet_logo.png" alt="" width="800" height="505">Snakelet</a>
+<nav aria-label="Site"><a href="../index.html">Reference index</a><a href="../writing-guide.html">Writing guide</a><a href="../conditions.html">Conditions</a><a href="../hosts.html">Hosts</a></nav>
+</div>
+</header>
+<main class="wrap article" id="main">
+<a class="back" href="../index.html#functions-and-modules">← Back to reference index</a>
+<p class="group">Functions, modules, and errors</p>
+<h1><code>try / except / finally</code></h1>
+<p class="lead">Handle an expected error and run cleanup.</p>
+<section><h2>Syntax</h2><pre><code>try:
+    statement
+except ErrorKind as message:
+    statement
+finally:
+    statement</code></pre></section>
+<section><h2>Example</h2><pre><code>try:
+    local volume = number("loud")
+except ValueError:
+    print("Using the default volume.")
+finally:
+    print("Settings checked.")</code></pre></section>
+<aside class="note"><h2>What to know</h2><p>Use at least one except or finally block. The first matching except runs. A bare except catches any script error and goes last. Syntax and allocation failures go to the host. A return or error from finally replaces a pending return or error.</p></aside>
+<section>
+<h2>Common error kinds</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">Kind</th><th scope="col">Example cause</th></tr></thead>
+<tbody>
+<tr><td><code>KeyError</code></td><td>Reading or deleting a missing table key</td></tr>
+<tr><td><code>TypeError</code></td><td>Calling a number or adding a string to one</td></tr>
+<tr><td><code>NameError</code></td><td>Reading a name that is out of scope or has never been defined</td></tr>
+<tr><td><code>ValueError</code></td><td>Using a fractional range bound or converting invalid numeric text</td></tr>
+<tr><td><code>ZeroDivisionError</code></td><td>Dividing by zero or using zero as a remainder divisor</td></tr>
+<tr><td><code>RuntimeError</code></td><td>Raising an error with a message, or a failed host operation</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<p class="guide-link">See also <a href="../reference/raise.html"><code>raise</code></a>, <a href="../reference/number.html"><code>number()</code></a>.</p>
+<p class="guide-link"><a href="../writing-guide.html#functions">Writing guide</a></p>
+<nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="using.html"><code>using</code></a></span><span>Next <a href="raise.html"><code>raise</code></a></span></nav>
+
+</main>
+<footer class="wrap footer"><a class="button secondary" href="../index.html">Reference index</a></footer>
+</body>
+</html>

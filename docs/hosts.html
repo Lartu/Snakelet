@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run and embed Snakelet · Snakelet Reference</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wrap top">
+<a class="brand" href="index.html"><img class="brand-icon" src="../images/snakelet_logo.png" alt="" width="800" height="505">Snakelet</a>
+<nav aria-label="Site"><a href="index.html">Reference index</a><a href="writing-guide.html">Writing guide</a><a href="conditions.html">Conditions</a><a href="hosts.html" aria-current="page">Hosts</a></nav>
+</div>
+</header>
+<main class="wrap article" id="main">
+<h1>Run and embed Snakelet</h1>
+<p class="lead">A host runs Snakelet code and supplies its surroundings. Run scripts in the terminal or embed Snakelet in a C or C# program.</p>
+<nav class="jump" aria-label="On this page"><a href="#terminal">Run a file or use the prompt</a><a href="#c">Embed the C runtime</a><a href="#csharp">Embed the C# runtime</a></nav><section id="terminal">
+<h2>Run a file or use the prompt</h2>
+<pre><code>cc -std=c89 -pedantic-errors snek.c -lm -o snek
+./snek -v
+./snek hello.sn
+./snek hello.sn one two</code></pre><p>Run <code>./snek</code> on its own for the prompt. Locals and globals at the prompt stay available across entries. Use <code>./snek -</code> to read the script itself from standard input. If the script needs that input for <code>snek.accept()</code>, run it by filename, as in <code>./snek hello.sn &lt; answers.txt</code>.</p><p>Run a file to load modules from its directory. The REPL and standard-input scripts load modules from the working directory.</p><p><a href="index.html#runner">Browse the command-line runner functions</a>.</p>
+</section>
+<section id="c">
+<h2>Embed the C runtime</h2>
+<p>Copy <code>snakelet.h</code> into your project. Define the implementation macro in one C file.</p><pre><code>#define SNAKELET_IMPLEMENTATION
+#include "snakelet.h"</code></pre><p>Open a VM with <code>snakelet_open</code>, use <code>snakelet_eval_named</code> to run source, and close it with <code>snakelet_close</code>. Register a module loader with <code>snakelet_set_module_loader</code> to support <code>using</code>. The loader receives the module name and pushes the source as a Snakelet string.</p><p>The <a href="../EMBEDDING-C.md">C embedding guide</a> explains the value stack, error messages, and retained references. Try the <a href="../examples/run-snakelet.c">small C host</a>.</p>
+</section>
+<section id="csharp">
+<h2>Embed the C# runtime</h2>
+<p>Add <code>Snakelet.cs</code> to your project, then create a VM and give it source.</p><pre><code>using Snakelet;
+
+var vm = new Vm(System.Console.Write);
+vm.Evaluate("print('Hello from Snakelet')\n", "hello");</code></pre><p>Set <code>vm.ModuleLoader</code> to a callback that returns module source by name, or <code>null</code> if a module is missing. Group your host bindings into a named table and expose it with <code>SetGlobal</code>.</p><p>The <a href="../EMBEDDING-CSHARP.md">C# embedding guide</a> covers native delegates, data types, and errors.</p>
+</section>
+</main>
+<footer class="wrap footer"><a class="button secondary" href="index.html">Reference index</a></footer>
+</body>
+</html>

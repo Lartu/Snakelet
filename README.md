@@ -2,9 +2,9 @@
 
 # Snakelet
 
-Snakelet is a little scripting language you can put inside a C program or a
-Unity game. It uses Python-style indentation, explicit `local` variables,
-and tables that work like dictionaries.
+Snakelet is a little scripting language you can put inside a C or C#
+program. It uses Python-style indentation, explicit `local` variables, and
+tables that work like dictionaries.
 
 ## Try Snakelet in your terminal
 
@@ -70,11 +70,11 @@ Use `using enemies` to load `enemies.sn` from the main script’s directory.
 In the REPL or with `snek -`, modules are found in the working directory.
 See [Using modules](LANGUAGE-REFERENCE.md#using-modules) for an example.
 
+- Open the [Snakelet documentation](docs/index.html) in a browser for a
+  searchable reference, writing guide, and host setup.
 - Start with the [language reference](LANGUAGE-REFERENCE.md) or try the
   [table keys example](examples/table-keys.txt).
 - Use the [C guide](EMBEDDING-C.md) to embed the single C89 header.
-- Use the [C# and Unity guide](EMBEDDING-CSHARP.md) to import the managed
-  interpreter and move a sprite with a script.
-- Use the [Unity API bridge](UNITY.md) to call Unity methods and control
-  GameObjects directly from Snakelet.
+- Use the [C# guide](EMBEDDING-CSHARP.md) to embed the managed interpreter
+  and call functions between C# and Snakelet.
 - See [Snakelet’s design notes](SNAKELET.md) for how the runtime works.
