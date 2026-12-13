@@ -23,7 +23,7 @@
 find(text, needle, start)</code></pre></section>
 <section><h2>Example</h2><pre><code>print(find("🦕save.txt", "."))
 print(find("save.txt", "zip"))</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>The starting position defaults to 0. It must be a non-negative whole number. The result is a zero-based code-point position, or <code>None</code> when there is no match. An empty needle matches at the starting position up to the end of the string.</p></aside>
+<aside class="note"><h2>What to know</h2><p>The starting position defaults to 0. It must be a whole number from 0 through 9007199254740991. Matches are case-sensitive. The result is a zero-based code-point position, or <code>None</code> when there is no match. An empty needle matches at the starting position up to the end of the string.</p></aside>
 <p class="guide-link">See also <a href="../reference/substr.html"><code>substr()</code></a>, <a href="../reference/replace.html"><code>replace()</code></a>, <a href="../reference/split.html"><code>split()</code></a>.</p>
 <p class="guide-link"><a href="../writing-guide.html#tables">Writing guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="substr.html"><code>substr()</code></a></span><span>Next <a href="split.html"><code>split()</code></a></span></nav>

@@ -98,7 +98,8 @@ while step() < 3:
 
 Every table is a dictionary. `[]` makes an empty one, and `[10, 20]`
 makes a dictionary with keys `0` and `1`. Integer keys are ordinary
-keys, so you can use any integer key without filling the ones in between.
+keys. Use integers from `-9007199254740991` through `9007199254740991`,
+including sparse keys.
 Tables also accept string keys. `player.x` is another way to write
 `player["x"]`.
 
@@ -132,10 +133,10 @@ print(len(inventory))          # 1
 print(inventory[8])           # gem
 ```
 
-In the original even-number example, `table[len(table)] = i` works because
-it starts empty and adds consecutive keys without deleting any. To do the
-same with a dictionary that also has named entries or skipped numbers, use
-an explicit counter for the keys you want to assign.
+Use `table[len(table)] = i` to append when the table has consecutive
+numeric keys starting at zero. If it also has named entries or skipped
+numbers, use an explicit counter for the keys you want to assign, as
+in the even-number example.
 
 ## Handling errors
 
@@ -152,7 +153,7 @@ def load_sprite(sprites, name):
 `try` needs an `except` block, a `finally` block, or both. An
 `except KeyError:` handles that kind of error from the `try` body. You
 can write more than one `except` block. The first matching one runs.
-A bare `except:` catches any of the six errors below and goes last. Write
+A bare `except:` catches any of the errors below and goes last. Write
 `except KeyError as error:` to give the error message a local name
 inside the handler.
 
@@ -163,6 +164,7 @@ A new error or return from `finally` takes its place.
 
 | Error | When it happens |
 | --- | --- |
+| `SyntaxError` | You import a module with invalid syntax. |
 | `KeyError` | You read or delete a table key that doesn’t exist. |
 | `TypeError` | You use the wrong kind of value, such as calling a number. |
 | `NameError` | You read a name that hasn’t been defined. |
@@ -174,10 +176,11 @@ A new error or return from `finally` takes its place.
 message. A bare `raise` inside an `except` block passes the current error
 on. An uncaught error goes back to the host with its kind, message, and
 source location. When using `snakelet_run`, the status gives the error kind
-and the error struct holds the message and line. Syntax errors go directly
-to the host when loading a script. If the VM runs out of memory, it aborts the current call and
-reports that failure directly to the host. The host handles cleanup in
-that case, since script cleanup may need more memory to run.
+and the error struct holds the message and line. Syntax errors in the main
+script stop it before it starts. Use `except SyntaxError:` to catch a
+syntax error during an import. If the VM runs out of memory, it
+aborts the current call and reports the failure to the host. The host
+handles cleanup in that case.
 
 ## Embedding Snakelet
 
@@ -290,9 +293,10 @@ object. Test both a C89 host and a C++11 host that links to the C runtime.
 
 ## How scripts run
 
-The engine compiles source to private bytecode and frees the syntax tree
-before execution. The stack VM runs that bytecode, so a host can load a
-script once and call its functions every frame without parsing again.
+The C runtime compiles source to private bytecode and frees the syntax
+tree before execution. The C# runtime executes its parsed statement and
+expression objects. Both hosts can load a script once and call its
+functions every frame without parsing again.
 Opcodes are private and can change as scripts reveal what needs to be
 faster. Measure performance against Lua on comparable scripts once both
 execute the same workload.
@@ -307,8 +311,8 @@ execute the same workload.
 - The [language reference](LANGUAGE-REFERENCE.md), [C embedding guide](EMBEDDING-C.md),
   and [C# embedding guide](EMBEDDING-CSHARP.md) include working examples.
 
-Modules, metatables, classes, coroutines, and a game library can wait for
-scripts that need them.
+Both runtimes support [modules](LANGUAGE-REFERENCE.md#using-modules)
+through a loader supplied by the host.
 
 The Lua stack and state are the reference for the shape of the native
 API. [Lua 5.4 C API](https://www.lua.org/manual/5.4/manual.html#4)

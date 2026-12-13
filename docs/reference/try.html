@@ -31,13 +31,19 @@ except ValueError:
     print("Using the default volume.")
 finally:
     print("Settings checked.")</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>Use at least one except or finally block. The first matching except runs. A bare except catches any script error and goes last. Syntax and allocation failures go to the host. A return or error from finally replaces a pending return or error.</p></aside>
+<aside class="note"><h2>What to know</h2><p>Use at least one except or finally block. The first matching except runs. A bare except catches any script error and goes last. A return or error from finally replaces a pending return or error. Allocation failures go straight to the host.</p></aside>
+<section>
+<h2>Scope and errors during import</h2>
+<p>Each body is its own block. Declare a local before <code>try</code> if a handler or cleanup block needs it. Effects from statements that ran before an error still take effect.</p>
+<p>A syntax error in the main script prevents it from starting. When <code>using</code> encounters invalid syntax in a module, catch it with <code>except SyntaxError:</code> or a bare <code>except:</code>. Any enclosing <code>finally</code> block runs as usual. If the error reaches the host, the diagnostic identifies the module and its line.</p>
+</section>
 <section>
 <h2>Common error kinds</h2>
 <div class="table-wrap">
 <table>
 <thead><tr><th scope="col">Kind</th><th scope="col">Example cause</th></tr></thead>
 <tbody>
+<tr><td><code>SyntaxError</code></td><td>Importing a module with invalid syntax</td></tr>
 <tr><td><code>KeyError</code></td><td>Reading or deleting a missing table key</td></tr>
 <tr><td><code>TypeError</code></td><td>Calling a number or adding a string to one</td></tr>
 <tr><td><code>NameError</code></td><td>Reading a name that is out of scope or has never been defined</td></tr>

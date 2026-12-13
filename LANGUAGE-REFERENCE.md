@@ -27,6 +27,11 @@ starts a comment outside a quoted string. Blank lines and lines with only
 comments can appear anywhere. A line break ends a statement, including
 inside parentheses and square brackets.
 
+Use an expression where a statement expects a value. For example,
+`local total = 2 + 2` works in a file. A call like `print(2 + 2)`
+can also stand on its own. To try a bare expression such as `2 + 2`,
+use the `snek` prompt, which displays the result unless it is `None`.
+
 Indent the body after `:` with spaces. A tab in the leading whitespace
 is a syntax error. Each new block can use any greater number of spaces.
 Lines in the same block must have the same indentation, and a dedent must
@@ -45,7 +50,8 @@ match an earlier level. Four spaces per level is a good convention.
 | Host handle | An opaque value supplied by the host, such as a sprite |
 
 A number is a double-precision floating-point value. Write digits before
-and after a decimal point. A minus sign negates a number. A string can use
+and after a decimal point, as in `0.5`. Use `number("1e3")` to read
+scientific notation from text. A minus sign negates a number. A string can use
 single or double quotes. Write `\n` for a line break, `\r` for a carriage
 return, `\t` for a tab, and `\\` for a backslash. `\'` and `\"` put quotes
 inside a string.
@@ -66,8 +72,9 @@ print(score)      # 10
 block. The right side is evaluated before the new name is available.
 `name = expression` changes the nearest visible local with that name, or
 writes a global when there’s no local. Reading an undefined name raises
-`NameError`. Globals belong to the VM, so a host can run another script
-in the same VM and still see them.
+`NameError`. Globals survive separate script evaluations in the same
+VM. Each file evaluation starts with fresh locals. The `snek` prompt
+keeps its top-level locals between entries. A module has its own globals.
 
 ## Expressions
 
@@ -85,8 +92,9 @@ loosest binding.
 | `and` | Return the left value if false, otherwise evaluate and return the right |
 | `or` | Return the left value if true, otherwise evaluate and return the right |
 
-Binary operators of equal precedence group left to right. Join comparisons
-with `and`, as in `x > 0 and x < 10`. Both `and` and `or` can skip their
+Binary operators of equal precedence group left to right. A chained
+comparison such as `0 < x < 10` is a syntax error. Write
+`0 < x and x < 10`. Both `and` and `or` can skip their
 right side entirely. Only `False` and `None` count as false. The number
 `0`, empty strings, and empty tables count as true.
 
@@ -96,8 +104,7 @@ unequal. Use `"Hello, " + name` to join two strings. Adding a string and
 a number raises `TypeError`. Ordering and other arithmetic take numbers.
 Division and remainder by zero raise `ZeroDivisionError`. A nonzero
 remainder has the divisor’s sign, so `-3 % 2` is `1`. Snakelet reports a
-`ValueError` when a numeric
-operation produces a non-finite result.
+`ValueError` when a numeric operation produces a non-finite result.
 
 ## Tables
 
@@ -121,8 +128,34 @@ Use strings or whole numbers from `-9007199254740991` through
 deleting a missing key raises `KeyError`. Assigning `None` keeps the key.
 `len(t)` counts all keys, and `del` leaves the other keys as they were.
 
-When you assign a table to another name, both names see changes to the
-same entries. Passing a table to a function shares it the same way.
+`len(t)` is a valid next index for a table with consecutive keys
+starting at zero. For a sparse table or one with named keys, traverse
+`keys(t)` to visit the entries. For example, `[10, 20, 30]` has keys
+`0`, `1`, and `2`. After `del t[1]`, its length is 2 and writing
+`t[len(t)] = 40` replaces the value at key 2.
+
+### Sharing and copying tables
+
+Assigning, passing, or returning a table shares a reference to the same
+table. Changing an entry through any reference changes the shared table.
+Two references to the same table compare equal. Two separate tables
+compare unequal, even when they contain the same entries.
+
+To make a shallow copy, create a new table and copy each entry.
+
+```text
+def shallow_copy(source):
+    local result = []
+    local names = keys(source)
+    for local i in range(0, len(names)):
+        local key = names[i]
+        result[key] = source[key]
+    return result
+```
+
+The copy has its own entries. If an entry holds a nested table, both
+copies of that entry still refer to the same nested table. For a deep
+copy, write a function that copies the nested tables too.
 
 ## Decisions and loops
 
@@ -157,6 +190,10 @@ The loop stops before it reaches or passes `stop`. The bounds and step
 are evaluated once, in order, and must be whole numbers in the same
 range as integer keys. A zero step raises `ValueError`.
 
+Use `range` in the `for ... in range(...)` header. It takes two or
+three arguments. To visit the keys of a table, loop over the zero-based
+snapshot returned by `keys`.
+
 ## Functions
 
 ```text
@@ -179,9 +216,29 @@ later assignments to a captured binding are visible to the function.
 
 Arguments are positional, comma-separated, and evaluated left to right.
 Calls can appear inside expressions and can use a function stored in a
-table or returned by another call. Each parameter gets its own local
-binding. Assigning a different value to it leaves the caller’s binding
-alone.
+table or returned by another call. Script functions declare a fixed
+parameter list with optional trailing defaults.
+
+Arguments are passed by value. Each parameter is a local name initialized
+with the argument’s value.
+Numbers, booleans, and `None` behave as independent values. Strings are
+immutable, so joining text with `+` produces a string value while
+leaving the original text intact. A table argument carries a reference
+to the same table. Reassigning any parameter changes that local name.
+
+```text
+def change(bag, score):
+    bag.coins = 3
+    bag = []
+    score = 99
+
+local bag = []
+bag.coins = 1
+local score = 10
+change(bag, score)
+print(bag.coins)  # 3
+print(score)      # 10
+```
 
 Give a trailing parameter a default with `name = expression`. Put all
 required parameters first. A call can omit any trailing arguments that
@@ -198,6 +255,8 @@ print(greet("Dino", "Hey"))   # Hey, Dino
 Defaults are evaluated left to right each time the `def` runs, in the
 surrounding scope. If a default creates a table, calls that omit that
 argument share the table. Too few or too many arguments raise `TypeError`.
+For a fresh table on each call, use a default of `None` and create the
+table inside the function.
 
 `return expression` returns one value. A bare `return` or reaching the
 end of the function gives back `None`. At the top level, `return` ends
@@ -233,8 +292,13 @@ module’s private state. Built-ins and globals registered by the host
 are available inside modules.
 
 A successful import runs once per VM. Later imports of the same name
-share its table. Missing modules, circular imports, and a missing or
-invalid export table raise `RuntimeError`.
+share its table, including changes made by another importer. A
+matching table registered by the host can be imported without loading
+source. Missing modules, circular imports, and a missing or invalid
+export table raise `RuntimeError`. Invalid module syntax raises
+`SyntaxError` during `using`. An import that fails can be tried
+again. Effects already performed, such as writes through a host
+function, still take effect.
 
 ## Handling errors
 
@@ -255,8 +319,14 @@ handler. `finally` runs when the protected body or handler leaves,
 including on return and when an error propagates. A return or error from
 `finally` takes the place of a pending return or error.
 
+Each body is its own block. A `local` declared inside the `try` body
+is out of scope in `except` and `finally`. Declare it before `try`
+if the handler or cleanup needs it. Changes made before an error,
+such as assignments to a shared table, still take effect.
+
 | Catchable kind | Example cause |
 | --- | --- |
+| `SyntaxError` | Importing a module with invalid syntax |
 | `KeyError` | Reading or deleting an absent key |
 | `TypeError` | Calling a number or adding a string to a number |
 | `NameError` | Reading an undefined name. The message names it, for example `Undefined name 'score'` |
@@ -265,9 +335,15 @@ including on return and when an error propagates. A return or error from
 | `RuntimeError` | `raise "message"` or a runtime failure reported by the host |
 
 Use `raise "message"` to raise a `RuntimeError`. A bare `raise` inside a
-handler passes that error on. Syntax errors and out-of-memory failures go
-straight to the host. An uncaught error also goes to the host, with its
-kind, message, and source line when available.
+handler passes that error on. Out-of-memory failures go straight to the
+host. An uncaught error goes to the host with its kind, message, and
+source line when available.
+
+A syntax error in the main script prevents it from starting. When
+`using` encounters invalid syntax in a module, it raises `SyntaxError`
+in the running script. Catch it with `except SyntaxError:` or a bare
+`except:`. Any enclosing `finally` block runs as usual. If the error
+reaches the host, the diagnostic identifies the module and its line.
 
 ## Built-in functions
 
@@ -285,7 +361,8 @@ kind, message, and source line when available.
   For example, `substr("🦕egg", 1, 2)` returns `"eg"`.
 - `find(text, needle)` returns the first match as a zero-based code point
   position, or `None` if there’s no match. Pass a third argument to start
-  at a later position. The start must be a non-negative whole number.
+  at a later position. The start must be a whole number from `0` through
+  `9007199254740991`. Matches are case-sensitive.
   `find("🦕save.txt", ".")` returns `5`.
   An empty needle matches at the starting position, up to the end of the string.
 - `split(text, separator)` returns a table of strings at keys `0`, `1`,
@@ -317,7 +394,7 @@ kind, message, and source line when available.
   and `<handle>`.
 - `number(value)` leaves a number as it is or reads a number from a
   string. For example, `number(" -1.5e2 ")` is `-150`. The string can
-  have surrounding whitespace, a sign, a decimal point, and an exponent.
+  have surrounding ASCII whitespace, a sign, a decimal point, and an exponent.
   Invalid numeric text raises `ValueError`. Other value types raise
   `TypeError`.
 - `type(value)` returns one of the strings `"none"`, `"boolean"`,

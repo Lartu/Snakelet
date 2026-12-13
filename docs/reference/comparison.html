@@ -27,7 +27,7 @@ a &gt; b
 a &gt;= b</code></pre></section>
 <section><h2>Example</h2><pre><code>local health = 25
 print(health &gt;= 10, " ", "coin" == "coin")</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>Strings, numbers, and booleans compare by value. Tables and script functions compare by identity. Different types compare unequal. Combine two comparisons with <code>and</code>, as in <code>1 &lt;= health and health &lt;= 100</code>.</p></aside>
+<aside class="note"><h2>What to know</h2><p>Strings, numbers, and booleans compare by value. Tables and script functions compare by identity. Different types compare unequal. A chained comparison such as <code>1 &lt;= health &lt;= 100</code> is a syntax error. Write <code>1 &lt;= health and health &lt;= 100</code>.</p></aside>
 <p class="guide-link">See also <a href="../reference/if.html"><code>if / else</code></a>, <a href="../reference/logic.html"><code>not / and / or</code></a>.</p>
 <p class="guide-link"><a href="../conditions.html">Conditions guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="if.html"><code>if / else</code></a></span><span>Next <a href="logic.html"><code>not / and / or</code></a></span></nav>

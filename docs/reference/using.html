@@ -27,7 +27,7 @@ greeting.message = "Hello!"
 # In the main script
 using greeting
 print(greeting.message)</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>Put the two parts in separate files. The host supplies the module source. The module runs in its own global scope and exports only the global table matching its name. A successful import is cached for the life of the VM. Missing modules, invalid exports, and circular imports raise <code>RuntimeError</code>.</p></aside>
+<aside class="note"><h2>What to know</h2><p>Put the two parts in separate files. The host supplies the module source. The module runs in its own global scope and exports only the global table matching its name. A successful import is cached for the life of the VM. Importers share the same table and see changes to it. A table the host registered under the same name can be imported directly. Missing modules, invalid exports, and circular imports raise <code>RuntimeError</code>. Invalid module syntax raises <code>SyntaxError</code> during <code>using</code>. A failed import can be tried again.</p></aside>
 <p class="guide-link">See also <a href="../reference/tables.html"><code>Tables and indexing</code></a>, <a href="../reference/def.html"><code>def and calls</code></a>.</p>
 <p class="guide-link"><a href="../writing-guide.html#functions">Writing guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="return.html"><code>return</code></a></span><span>Next <a href="try.html"><code>try / except / finally</code></a></span></nav>

@@ -27,7 +27,8 @@ if True:
     coins = coins + 1
     print(coins)
 print(coins)</code></pre></section>
-<aside class="note"><h2>What to know</h2><p><code>local</code> creates a binding for the rest of the current block. Ordinary assignment updates the nearest visible local or writes a global if there is no local. Names are case-sensitive and start with an ASCII letter or underscore.</p></aside>
+<aside class="note"><h2>What to know</h2><p><code>local</code> creates a binding for the rest of the current block. Ordinary assignment updates the nearest visible local or writes a global if there is no local. Names are case-sensitive and start with an ASCII letter or underscore. Later characters can also be digits. The value on the right of <code>local</code> is evaluated before the new name exists.</p></aside>
+<p>Ordinary evaluations in the same VM share globals and start with fresh locals. The <code>snek</code> prompt keeps its top-level locals between entries. Imported modules have their own globals.</p>
 <p class="guide-link">See also <a href="../reference/indentation.html"><code>Indentation</code></a>, <a href="../reference/for.html"><code>for / range</code></a>, <a href="../reference/def.html"><code>def and calls</code></a>.</p>
 <p class="guide-link"><a href="../writing-guide.html">Writing guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="values.html"><code>Values and literals</code></a></span><span>Next <a href="tables.html"><code>Tables and indexing</code></a></span></nav>

@@ -23,7 +23,7 @@
 <section><h2>Example</h2><pre><code>local bag = []
 bag.quest = None
 print(keys(bag)[0])</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>The result uses consecutive numeric keys starting at 0. The order is unspecified, and later edits to the original table leave the snapshot as it was.</p></aside>
+<aside class="note"><h2>What to know</h2><p>The result uses consecutive numeric keys starting at 0. Keys holding <code>None</code> are included. The order is unspecified, and later edits to the original table leave the snapshot as it was. If you delete an original entry during a loop over the snapshot, check that its key still exists before reading it.</p></aside>
 <p class="guide-link">See also <a href="../reference/len.html"><code>len()</code></a>, <a href="../reference/tables.html"><code>Tables and indexing</code></a>, <a href="../reference/membership.html"><code>in / not in</code></a>.</p>
 <p class="guide-link"><a href="../writing-guide.html#tables">Writing guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="len.html"><code>len()</code></a></span><span>Next <a href="str.html"><code>str()</code></a></span></nav>

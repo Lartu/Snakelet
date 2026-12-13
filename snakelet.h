@@ -419,8 +419,7 @@ typedef struct sk_parser {
 static void sk_throw(sk_vm *vm, sk_fault fault)
 {
     vm->fault = fault;
-    if (vm->script_handler && fault.status != SNAKELET_OUT_OF_MEMORY &&
-        fault.status != SNAKELET_SYNTAX_ERROR)
+    if (vm->script_handler && fault.status != SNAKELET_OUT_OF_MEMORY)
         longjmp(*vm->script_handler, 1);
     longjmp(*vm->failure, 1);
 }
@@ -1168,6 +1167,7 @@ static snakelet_status sk_error_kind(sk_parser *p, sk_token token)
         const char *name;
         snakelet_status status;
     } kinds[] = {
+        {"SyntaxError", SNAKELET_SYNTAX_ERROR},
         {"KeyError", SNAKELET_KEY_ERROR}, {"TypeError", SNAKELET_TYPE_ERROR},
         {"NameError", SNAKELET_NAME_ERROR}, {"ValueError", SNAKELET_VALUE_ERROR},
         {"ZeroDivisionError", SNAKELET_ZERO_DIVISION_ERROR},

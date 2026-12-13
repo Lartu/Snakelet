@@ -23,7 +23,7 @@
 <section><h2>Syntax</h2><pre><code>snek.file_remove(path)</code></pre></section>
 <section><h2>Example</h2><pre><code>if snek.file_exists("draft.txt"):
     snek.file_remove("draft.txt")</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>A nonempty directory or another removal failure raises <code>RuntimeError</code>.</p></aside>
+<aside class="note"><h2>What to know</h2><p>Success returns <code>None</code>. A missing path, a nonempty directory, or another removal failure raises <code>RuntimeError</code>.</p></aside>
 <p class="guide-link">See also <a href="../reference/file-exists.html"><code>snek.file_exists()</code></a>, <a href="../reference/file-mkdir.html"><code>snek.file_mkdir()</code></a>.</p>
 <p class="guide-link"><a href="../hosts.html#terminal">Hosts guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="file-rename.html"><code>snek.file_rename()</code></a></span><span>Next <a href="path-join.html"><code>snek.path_join()</code></a></span></nav>

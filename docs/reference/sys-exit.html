@@ -25,7 +25,7 @@ snek.sys_exit(code)</code></pre></section>
 <section><h2>Example</h2><pre><code>if len(snek.sys_args()) == 0:
     print("Usage: snek show.sn FILE")
     snek.sys_exit(1)</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>The default is 0. A supplied code must be a whole number from 0 through 255. An exit ends the process immediately.</p></aside>
+<aside class="note"><h2>What to know</h2><p>The default is 0. A supplied code must be a whole number from 0 through 255. An exit ends the process immediately, including any pending <code>finally</code> blocks.</p></aside>
 <p class="guide-link">See also <a href="../reference/sys-args.html"><code>snek.sys_args()</code></a>, <a href="../reference/try.html"><code>try / except / finally</code></a>.</p>
 <p class="guide-link"><a href="../hosts.html#terminal">Hosts guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="sys-env.html"><code>snek.sys_env()</code></a></span></nav>

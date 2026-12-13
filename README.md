@@ -17,6 +17,9 @@ Try `2 + 2` at the prompt. Enter a blank line to finish a block and press
 Ctrl+D on macOS or Linux to exit. To run a file, use
 `./snek examples/table-keys.txt`.
 
+`./snek -v` shows the version and build timestamp. Arguments after
+the script filename go to the script as strings via `snek.sys_args()`.
+
 ### Use the `snek` table
 
 The command-line runner provides its console, file, and system functions
@@ -64,7 +67,14 @@ local settings = snek.file_read(config)
 ```
 
 A failed file operation raises `RuntimeError`. The message gives the
-operation, path, and operating system error.
+operation, path, and operating system error. Write, append, mkdir,
+rename, and remove return `None` on success. Write and append use the
+supplied bytes as-is, so include any line breaks you want. A failed
+write can leave a partially written file. `path_join` joins path text
+without checking the filesystem or resolving `..`.
+
+`snek.sys_exit()` defaults to status 0. It stops execution immediately,
+including any pending `finally` blocks.
 
 Use `using enemies` to load `enemies.sn` from the main script’s directory.
 In the REPL or with `snek -`, modules are found in the working directory.

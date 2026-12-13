@@ -29,7 +29,9 @@ evaluation for script files.
 `snakelet_run` takes source bytes and a length. It creates a temporary VM
 and closes it when the script finishes. Give it a write callback for
 `print`. A callback can receive several pieces of one line. Return zero
-for success. The bytes are borrowed for that call.
+for success. The bytes are borrowed for that call and may contain NUL
+bytes. Use the supplied length. Calling `print` without an output
+callback raises a script `RuntimeError`.
 
 When you want to keep globals and functions across frames, call
 `snakelet_open(write, context)` once. It returns `NULL` on allocation
@@ -37,6 +39,10 @@ failure. Use `snakelet_eval_named(vm, name, source, length, &error)` to
 load and run source. The VM copies both the name and source. The name
 shows up in `error.source`, even if the error comes from a script function
 called later. `snakelet_eval` does the same thing with an unnamed script.
+Separate evaluations share script globals. Locals go out of scope at
+the end of each ordinary evaluation unless a function captured them.
+The evaluation APIs discard a top-level return value. Use
+`snakelet_call` to get a function’s result.
 Call `snakelet_close(vm)` when you’re done.
 
 ## Pass values and call functions
@@ -44,9 +50,11 @@ Call `snakelet_close(vm)` when you’re done.
 Each stack window starts at index `0`. `snakelet_top` reports its current
 size. `snakelet_push_*` adds a value, and `snakelet_pop` removes values
 from the top. `snakelet_push_copy` duplicates a stack value. The value
-readers check the type at an index. A string reader returns borrowed bytes
-and a length. Keep the string on the stack or retained while using those
-bytes.
+readers check the type at an index. A table or function copied on the
+stack still refers to the same object. `snakelet_push_string` copies
+the input bytes. `snakelet_string_at` gives you borrowed bytes and a
+length. Use the length and keep the string on the stack or retained
+until you’re done with those bytes.
 
 | Task | API |
 | --- | --- |
@@ -83,6 +91,10 @@ NUL-terminated string, and your context. Push one source string with
 `snakelet_push_string` and return `SNAKELET_OK`. If the module is
 unavailable, return `SNAKELET_RUNTIME_ERROR` with an optional message
 string. Snakelet manages execution, isolation, and caching.
+Set the loader before evaluating scripts that use it. Each invocation
+starts with an empty stack window. Copy the name if your host needs it
+after the callback returns. Switching the loader affects future loads.
+Previously imported modules stay cached in that VM.
 
 The [moving sprite example](examples/moving-sprite.c) binds a native draw
 function, retains a closure after loading the script, and invokes it

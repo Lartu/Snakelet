@@ -22,7 +22,7 @@
 <p class="context">Available in the command-line runner’s <code>snek</code> table.</p>
 <section><h2>Syntax</h2><pre><code>snek.file_write(path, text)</code></pre></section>
 <section><h2>Example</h2><pre><code>snek.file_write("notes.txt", "Remember the eggs.\n")</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>The parent directory must exist. Include line breaks in the text wherever you want them.</p></aside>
+<aside class="note"><h2>What to know</h2><p>The parent directory must exist. This writes the supplied bytes, including any line breaks you put in the text. Success returns <code>None</code>. A failed write raises <code>RuntimeError</code> and can leave a partially written file.</p></aside>
 <p class="guide-link">See also <a href="../reference/file-read.html"><code>snek.file_read()</code></a>, <a href="../reference/file-append.html"><code>snek.file_append()</code></a>, <a href="../reference/file-mkdir.html"><code>snek.file_mkdir()</code></a>.</p>
 <p class="guide-link"><a href="../hosts.html#terminal">Hosts guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="file-read.html"><code>snek.file_read()</code></a></span><span>Next <a href="file-append.html"><code>snek.file_append()</code></a></span></nav>

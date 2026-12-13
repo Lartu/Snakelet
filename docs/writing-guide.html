@@ -21,7 +21,7 @@
 <h2>Write your first script</h2>
 <p>Save this as <code>hello.sn</code>.</p><pre><code>local name = "Little dino"
 print("Hello, ", name, "!")</code></pre><p>From the Snakelet repository, build and run it.</p><pre><code>cc -std=c89 -pedantic-errors snek.c -lm -o snek
-./snek hello.sn</code></pre><p>You should see <code>Hello, Little dino!</code>. Start <code>./snek</code> without a filename for the interactive prompt. Type <code>2 + 2</code> and press Enter to see <code>4</code>. Enter a blank line after an indented block to run it.</p>
+./snek hello.sn</code></pre><p>You should see <code>Hello, Little dino!</code>. Start <code>./snek</code> without a filename for the interactive prompt. Type <code>2 + 2</code> and press Enter to see <code>4</code>. Enter a blank line after an indented block to run it. In a script file, put an expression in a statement such as <code>print(2 + 2)</code> or <code>local total = 2 + 2</code>.</p>
 </section>
 <section id="blocks">
 <h2>Read the shape of a script</h2>
@@ -36,7 +36,7 @@ print("Back on the trail.")</code></pre><p>The first print runs only when the co
 bag.quest = None
 print(bag[0])            # coin
 print("quest" in bag)   # True
-del bag.quest</code></pre><p>Table literals give their values numeric keys starting at 0. A string key can have a name like <code>quest</code>. A present key can hold <code>None</code>. Check a key with <code>in</code> before reading it when you’re unsure it exists.</p><p>Use <code>local</code> when a name belongs in the current block only. Assigning or passing a table shares it with the new name.</p>
+del bag.quest</code></pre><p>Table literals give their values numeric keys starting at 0. A string key can have a name like <code>quest</code>. A present key can hold <code>None</code>. Check a key with <code>in</code> before reading it when you’re unsure it exists.</p><p>Use <code>local</code> when a name belongs in the current block only. Assigning or passing a table shares it with the new name. See <a href="reference/tables.html#sharing-and-copying">Sharing and copying tables</a> when you need a separate table.</p>
 </section>
 <section id="functions">
 <h2>Give an action a name</h2>

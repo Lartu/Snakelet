@@ -1260,8 +1260,7 @@ namespace Snakelet
                         int line = Current.Line;
                         var kind = ReadName();
                         ErrorKind error;
-                        if (!Enum.TryParse(kind, out error) || error == ErrorKind.SyntaxError ||
-                            error.ToString() != kind)
+                        if (!Enum.TryParse(kind, out error) || error.ToString() != kind)
                             throw Syntax(line, "Unknown exception kind");
                         handler.Kind = error;
                         if (Match("as")) handler.Name = ReadName();

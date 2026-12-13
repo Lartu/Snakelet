@@ -14,12 +14,20 @@ vm.Evaluate("print('Hello from Snakelet')\n", "hello");
 `Vm.Evaluate` parses and runs source. The optional name is included in
 script errors. A VM keeps its own globals. `SetGlobal` adds or replaces a
 value and `GetGlobal` reads it. A script uses `print` through the output
-callback you provide to `new Vm(...)`.
+callback you provide to `new Vm(...)`. An omitted callback makes
+`print` raise `RuntimeError`.
+
+Separate calls to `Evaluate` share globals, and each call begins with
+fresh locals. If you need a result in C#, define a function, get it
+with `GetGlobal`, and invoke it with `Call`. `Evaluate` discards
+top-level return values.
 
 Set `vm.ModuleLoader` to a `Func<string, string>` to support
 `using name`. The callback receives the module name and returns its
 source, or `null` if it can’t find it. Snakelet runs the source in its own
-global scope and caches the exported table. See [Using modules](LANGUAGE-REFERENCE.md#using-modules).
+global scope and caches the exported table. Switching the loader
+affects future loads. Previously imported modules stay cached in that
+VM. See [Using modules](LANGUAGE-REFERENCE.md#using-modules).
 
 ## Call in both directions
 

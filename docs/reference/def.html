@@ -28,7 +28,24 @@ name(argument)</code></pre></section>
 
 print(greet("Dino"))
 print(greet("Dino", "Hi"))</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>Put required parameters first. Defaults run when the definition executes in the surrounding scope. A table default is shared by calls that omit that argument. A nested function can capture local bindings and call itself. A definition or call can use up to 32 parameters or arguments.</p></aside>
+<aside class="note"><h2>What to know</h2><p>Put required parameters first. Defaults run when the definition executes in the surrounding scope. A table default is shared by calls that omit that argument. For a fresh table on each call, use a default of <code>None</code> and create the table inside the function. A nested function can capture local bindings and call itself. A definition or call can use up to 32 parameters or arguments.</p></aside>
+<section id="passing-values">
+<h2>Passing values</h2>
+<p>Arguments are positional and evaluated from left to right. A call can omit trailing parameters that have defaults. Passing <code>None</code> explicitly uses <code>None</code>.</p>
+<p>Arguments are passed by value. Each parameter is a local name initialized with the argument’s value. Numbers, booleans, and <code>None</code> behave as independent values. Strings are immutable, so joining text with <code>+</code> leaves the original text intact. A table argument carries a reference to the same table. Reassigning any parameter changes that local name.</p>
+<pre><code>def change(bag, score):
+    bag.coins = 3
+    bag = []
+    score = 99
+
+local bag = []
+bag.coins = 1
+local score = 10
+change(bag, score)
+print(bag.coins)  # 3
+print(score)      # 10</code></pre>
+<p>See <a href="tables.html#sharing-and-copying">Sharing and copying tables</a> for a shallow-copy example.</p>
+</section>
 <p class="guide-link">See also <a href="../reference/return.html"><code>return</code></a>, <a href="../reference/local.html"><code>local and assignment</code></a>.</p>
 <p class="guide-link"><a href="../writing-guide.html#functions">Writing guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="for.html"><code>for / range</code></a></span><span>Next <a href="return.html"><code>return</code></a></span></nav>
