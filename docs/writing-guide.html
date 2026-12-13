@@ -20,8 +20,9 @@
 <nav class="jump" aria-label="On this page"><a href="#first-file">Write your first script</a><a href="#blocks">Read the shape of a script</a><a href="#tables">Keep related values in a table</a><a href="#functions">Give an action a name</a><a href="#modules">Share a function between scripts</a><a href="#errors">Make an error useful</a></nav><section id="first-file">
 <h2>Write your first script</h2>
 <p>Save this as <code>hello.sn</code>.</p><pre><code>local name = "Little dino"
-print("Hello, ", name, "!")</code></pre><p>From the Snakelet repository, build and run it.</p><pre><code>cc -std=c89 -pedantic-errors snek.c -lm -o snek
-./snek hello.sn</code></pre><p>You should see <code>Hello, Little dino!</code>. Start <code>./snek</code> without a filename for the interactive prompt. Type <code>2 + 2</code> and press Enter to see <code>4</code>. Enter a blank line after an indented block to run it. In a script file, put an expression in a statement such as <code>print(2 + 2)</code> or <code>local total = 2 + 2</code>.</p>
+print("Hello, ", name, "!")</code></pre><p>From the Snakelet repository, build and run it.</p><pre><code>mkdir -p dont-commit
+cc -std=c89 -pedantic-errors snek.c -lm -o dont-commit/snek
+./dont-commit/snek hello.sn</code></pre><p>You should see <code>Hello, Little dino!</code>. Start <code>./dont-commit/snek</code> without a filename for the interactive prompt. Type <code>2 + 2</code> and press Enter to see <code>4</code>. Enter a blank line after an indented block to run it. In a script file, put an expression in a statement such as <code>print(2 + 2)</code> or <code>local total = 2 + 2</code>.</p>
 </section>
 <section id="blocks">
 <h2>Read the shape of a script</h2>
@@ -57,7 +58,7 @@ def collect():
 
 eggs.collect = collect</code></pre><p class="example-file"><code>main.sn</code></p><pre><code>using eggs
 print(eggs.collect())  # 1
-print(eggs.collect())  # 2</code></pre><p>Save both files in the same folder and run <code>./snek main.sn</code>. The module supplies the global table named <code>eggs</code>. Its other names stay private, and the VM shares the same table on later imports.</p>
+print(eggs.collect())  # 2</code></pre><p>Save both files in the same folder and run <code>./dont-commit/snek main.sn</code>. The module supplies the global table named <code>eggs</code>. Its other names stay private, and the VM shares the same table on later imports.</p>
 </section>
 <section id="errors">
 <h2>Make an error useful</h2>

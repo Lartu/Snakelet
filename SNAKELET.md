@@ -15,13 +15,14 @@ show how to put Snakelet inside a program of your own.
 From this folder, build the [command-line runner](snek.c).
 
 ```sh
-cc -std=c89 -pedantic-errors snek.c -lm -o snek
-./snek examples/table-keys.txt
+mkdir -p dont-commit
+cc -std=c89 -pedantic-errors snek.c -lm -o dont-commit/snek
+./dont-commit/snek examples/table-keys.txt
 ```
 
-Run `./snek` without a file for the interactive prompt. Globals, top-level
+Run `./dont-commit/snek` without a file for the interactive prompt. Globals, top-level
 locals, and functions stay available while the prompt is open. Use a blank
-line to submit a block. `./snek -` reads a script from standard input
+line to submit a block. `./dont-commit/snek -` reads a script from standard input
 without showing prompts. The runner embeds [snakelet.h](snakelet.h).
 
 This build supports nested functions, locals, expressions, `if` / `else`,
@@ -222,8 +223,9 @@ frames. C owns the sprite and retains the `update` callback. The script
 keeps its position in a closure and calls back into C to draw.
 
 ```sh
-cc -std=c89 -pedantic-errors examples/moving-sprite.c -lm -o moving-sprite
-./moving-sprite
+mkdir -p dont-commit
+cc -std=c89 -pedantic-errors examples/moving-sprite.c -lm -o dont-commit/moving-sprite
+./dont-commit/moving-sprite
 ```
 
 Use `snakelet_open_with_allocator` to supply an allocator and its context.

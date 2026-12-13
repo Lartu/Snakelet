@@ -8,16 +8,20 @@ tables that work like dictionaries.
 
 ## Try Snakelet in your terminal
 
+Use `dont-commit/` for local builds and scratch files. Git ignores
+that folder.
+
 ```sh
-cc -std=c89 -pedantic-errors snek.c -lm -o snek
-./snek
+mkdir -p dont-commit
+cc -std=c89 -pedantic-errors snek.c -lm -o dont-commit/snek
+./dont-commit/snek
 ```
 
 Try `2 + 2` at the prompt. Enter a blank line to finish a block and press
 Ctrl+D on macOS or Linux to exit. To run a file, use
-`./snek examples/table-keys.txt`.
+`./dont-commit/snek examples/table-keys.txt`.
 
-`./snek -v` shows the version and build timestamp. Arguments after
+`./dont-commit/snek -v` shows the version and build timestamp. Arguments after
 the script filename go to the script as strings via `snek.sys_args()`.
 
 ### Use the `snek` table
@@ -38,8 +42,8 @@ end-of-file, use `snek.accept("", True)`. This keeps the line breaks and
 returns `""` if there’s no input left.
 
 To pipe input to a script, run it by filename, as in
-`./snek script.snek < input.txt`. The command `./snek -` reads the script
-itself from standard input.
+`./dont-commit/snek script.snek < input.txt`. Use `./dont-commit/snek -`
+to read the script itself from standard input.
 
 | Function | Result |
 | --- | --- |

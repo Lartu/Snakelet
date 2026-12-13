@@ -19,10 +19,11 @@
 <p class="lead">A host runs Snakelet code and supplies its surroundings. Run scripts in the terminal or embed Snakelet in a C or C# program.</p>
 <nav class="jump" aria-label="On this page"><a href="#terminal">Run a file or use the prompt</a><a href="#c">Embed the C runtime</a><a href="#csharp">Embed the C# runtime</a></nav><section id="terminal">
 <h2>Run a file or use the prompt</h2>
-<pre><code>cc -std=c89 -pedantic-errors snek.c -lm -o snek
-./snek -v
-./snek hello.sn
-./snek hello.sn one two</code></pre><p>Run <code>./snek</code> on its own for the prompt. Locals and globals at the prompt stay available across entries. Use <code>./snek -</code> to read the script itself from standard input. If the script needs that input for <code>snek.accept()</code>, run it by filename, as in <code>./snek hello.sn &lt; answers.txt</code>.</p><p>Run a file to load modules from its directory. The REPL and standard-input scripts load modules from the working directory.</p><p>The prompt shows the result of a bare expression unless it is <code>None</code>. Enter a blank line to run an indented block. In file mode, uncaught errors print to standard error and return a failure status to the shell.</p>
+<pre><code>mkdir -p dont-commit
+cc -std=c89 -pedantic-errors snek.c -lm -o dont-commit/snek
+./dont-commit/snek -v
+./dont-commit/snek hello.sn
+./dont-commit/snek hello.sn one two</code></pre><p>Run <code>./dont-commit/snek</code> on its own for the prompt. Locals and globals at the prompt stay available across entries. Use <code>./dont-commit/snek -</code> to read the script itself from standard input. If the script needs that input for <code>snek.accept()</code>, run it by filename, as in <code>./dont-commit/snek hello.sn &lt; answers.txt</code>.</p><p>Run a file to load modules from its directory. The REPL and standard-input scripts load modules from the working directory.</p><p>The prompt shows the result of a bare expression unless it is <code>None</code>. Enter a blank line to run an indented block. In file mode, uncaught errors print to standard error and return a failure status to the shell.</p>
 <p>File operations use the working directory for relative paths. Use <a href="reference/sys-location.html"><code>snek.sys_location()</code></a> to get the main script’s directory and <a href="reference/path-join.html"><code>snek.path_join()</code></a> to build paths from it.</p>
 <p><a href="index.html#runner">Browse the command-line runner functions</a>.</p>
 </section>

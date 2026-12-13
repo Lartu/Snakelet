@@ -15,8 +15,9 @@ link the C object. On systems with a separate math library, link `-lm`.
 Try the [small command-line host](examples/run-snakelet.c) from this folder.
 
 ```sh
-cc -std=c89 -pedantic-errors examples/run-snakelet.c -lm -o run-snakelet
-./run-snakelet examples/table-keys.txt
+mkdir -p dont-commit
+cc -std=c89 -pedantic-errors examples/run-snakelet.c -lm -o dont-commit/run-snakelet
+./dont-commit/run-snakelet examples/table-keys.txt
 ```
 
 For a persistent command-line prompt, build `snek.c` instead. It embeds the
@@ -103,8 +104,9 @@ three times. The script gets a host-owned pointer through
 alive and validating that it can still be used.
 
 ```sh
-cc -std=c89 -pedantic-errors examples/moving-sprite.c -lm -o moving-sprite
-./moving-sprite
+mkdir -p dont-commit
+cc -std=c89 -pedantic-errors examples/moving-sprite.c -lm -o dont-commit/moving-sprite
+./dont-commit/moving-sprite
 ```
 
 ## Errors and memory
