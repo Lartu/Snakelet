@@ -269,7 +269,7 @@ struct sk_parameter {
 };
 
 typedef enum sk_stmt_kind {
-    SK_LET, SK_SET, SK_DELETE, SK_DO_CALL, SK_BRANCH, SK_WHILE_LOOP, SK_RANGE,
+    SK_LET, SK_SET, SK_DELETE, SK_DO_CALL, SK_BRANCH, SK_WHILE_LOOP, SK_FOR_LOOP,
     SK_DEFINE, SK_GIVE, SK_TRY_BLOCK, SK_THROW, SK_SHOW, SK_IMPORT
 } sk_stmt_kind;
 
@@ -306,12 +306,13 @@ struct sk_stmt {
         } loop;
         struct {
             sk_text name;
+            sk_expr *collection;
             sk_expr *start;
             sk_expr *stop;
             sk_expr *step;
             sk_stmt *body;
             int local;
-        } range;
+        } for_loop;
         struct {
             sk_text name;
             sk_parameter *parameters;
@@ -1142,23 +1143,29 @@ static void sk_parse_definition(sk_parser *p, sk_stmt *stmt)
     p->handler_depth = handler_depth;
 }
 
-static void sk_parse_range(sk_parser *p, sk_stmt *stmt)
+static void sk_parse_for(sk_parser *p, sk_stmt *stmt)
 {
-    sk_token range;
-    stmt->as.range.local = sk_accept(p, SK_LOCAL);
-    stmt->as.range.name = sk_expect(p, SK_NAME, "Expected a loop variable").text;
+    stmt->as.for_loop.collection = NULL;
+    stmt->as.for_loop.start = NULL;
+    stmt->as.for_loop.local = sk_accept(p, SK_LOCAL);
+    stmt->as.for_loop.name = sk_expect(p, SK_NAME, "Expected a loop variable").text;
     sk_expect(p, SK_IN, "Expected in");
-    range = sk_expect(p, SK_NAME, "Expected range(start, stop) or range(start, stop, step)");
-    if (!sk_word(range.text, "range"))
-        sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, range.line,
-                "Expected range(start, stop) or range(start, stop, step)");
-    sk_expect(p, SK_LPAREN, "Expected (");
-    stmt->as.range.start = sk_expression(p, 1, 0);
-    sk_expect(p, SK_COMMA, "Expected a comma between range bounds");
-    stmt->as.range.stop = sk_expression(p, 1, 0);
-    stmt->as.range.step = sk_accept(p, SK_COMMA) ? sk_expression(p, 1, 0) : NULL;
-    sk_expect(p, SK_RPAREN, "Expected ) after range arguments");
-    stmt->as.range.body = sk_parse_block(p);
+    if (p->token.kind == SK_NAME && sk_word(p->token.text, "range")) {
+        sk_parser lookahead = *p;
+        sk_advance(&lookahead);
+        if (lookahead.token.kind == SK_LPAREN) {
+            *p = lookahead;
+            sk_advance(p);
+            stmt->as.for_loop.start = sk_expression(p, 1, 0);
+            sk_expect(p, SK_COMMA, "Expected a comma between range bounds");
+            stmt->as.for_loop.stop = sk_expression(p, 1, 0);
+            stmt->as.for_loop.step = sk_accept(p, SK_COMMA) ? sk_expression(p, 1, 0) : NULL;
+            sk_expect(p, SK_RPAREN, "Expected ) after range arguments");
+        }
+    }
+    if (!stmt->as.for_loop.start)
+        stmt->as.for_loop.collection = sk_expression(p, 1, 0);
+    stmt->as.for_loop.body = sk_parse_block(p);
 }
 
 static snakelet_status sk_error_kind(sk_parser *p, sk_token token)
@@ -1227,8 +1234,8 @@ static sk_stmt *sk_parse_statement(sk_parser *p)
         return stmt;
     }
     if (sk_accept(p, SK_FOR)) {
-        stmt->kind = SK_RANGE;
-        sk_parse_range(p, stmt);
+        stmt->kind = SK_FOR_LOOP;
+        sk_parse_for(p, stmt);
         return stmt;
     }
     if (sk_accept(p, SK_WHILE)) {
@@ -1308,7 +1315,8 @@ typedef enum sk_opcode {
     SK_OP_GET, SK_OP_SET, SK_OP_DELETE, SK_OP_CALL, SK_OP_POP, SK_OP_UNARY,
     SK_OP_BINARY, SK_OP_SHORT_AND, SK_OP_SHORT_OR, SK_OP_JUMP, SK_OP_IF_FALSE,
     SK_OP_SCOPE, SK_OP_LEAVE, SK_OP_LOCAL, SK_OP_STORE, SK_OP_CLOSURE,
-    SK_OP_INTEGER, SK_OP_RANGE_STEP, SK_OP_RANGE_NEXT, SK_OP_TRY, SK_OP_RAISE, SK_OP_RERAISE,
+    SK_OP_INTEGER, SK_OP_RANGE_STEP, SK_OP_RANGE_NEXT, SK_OP_KEYS, SK_OP_KEY_NEXT,
+    SK_OP_TRY, SK_OP_RAISE, SK_OP_RERAISE,
     SK_OP_RETURN, SK_OP_END, SK_OP_SHOW, SK_OP_IMPORT
 } sk_opcode;
 
@@ -1331,7 +1339,7 @@ typedef struct sk_instruction {
             sk_text name;
             size_t end;
             int local;
-        } range;
+        } iteration;
         const sk_try_code *attempt;
     } as;
 } sk_instruction;
@@ -1571,26 +1579,32 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
             sk_emit_index(c, SK_OP_JUMP, line, start);
             sk_patch_jump(c, skip);
             break;
-        case SK_RANGE:
-            sk_compile_expression(c, stmt->as.range.start, 0);
-            sk_emit_instruction(c, SK_OP_INTEGER, line);
-            sk_compile_expression(c, stmt->as.range.stop, 0);
-            sk_emit_instruction(c, SK_OP_INTEGER, line);
-            if (stmt->as.range.step) {
-                sk_compile_expression(c, stmt->as.range.step, 0);
-                sk_emit_instruction(c, SK_OP_RANGE_STEP, line);
+        case SK_FOR_LOOP:
+            if (stmt->as.for_loop.collection) {
+                sk_compile_expression(c, stmt->as.for_loop.collection, 0);
+                sk_emit_instruction(c, SK_OP_KEYS, line);
             } else {
-                instruction = sk_emit_instruction(c, SK_OP_CONSTANT, line);
-                instruction->as.constant = sk_numeric(SK_VALUE_NUMBER, 1);
+                sk_compile_expression(c, stmt->as.for_loop.start, 0);
+                sk_emit_instruction(c, SK_OP_INTEGER, line);
+                sk_compile_expression(c, stmt->as.for_loop.stop, 0);
+                sk_emit_instruction(c, SK_OP_INTEGER, line);
+                if (stmt->as.for_loop.step) {
+                    sk_compile_expression(c, stmt->as.for_loop.step, 0);
+                    sk_emit_instruction(c, SK_OP_RANGE_STEP, line);
+                } else {
+                    instruction = sk_emit_instruction(c, SK_OP_CONSTANT, line);
+                    instruction->as.constant = sk_numeric(SK_VALUE_NUMBER, 1);
+                }
             }
             start = c->code->count;
-            instruction = sk_emit_instruction(c, SK_OP_RANGE_NEXT, line);
-            instruction->as.range.name = stmt->as.range.name;
-            instruction->as.range.local = stmt->as.range.local;
-            sk_compile_statements(c, stmt->as.range.body);
+            instruction = sk_emit_instruction(c, stmt->as.for_loop.collection
+                                               ? SK_OP_KEY_NEXT : SK_OP_RANGE_NEXT, line);
+            instruction->as.iteration.name = stmt->as.for_loop.name;
+            instruction->as.iteration.local = stmt->as.for_loop.local;
+            sk_compile_statements(c, stmt->as.for_loop.body);
             sk_emit_instruction(c, SK_OP_LEAVE, line);
             sk_emit_index(c, SK_OP_JUMP, line, start);
-            c->code->instructions[start].as.range.end = c->code->count;
+            c->code->instructions[start].as.iteration.end = c->code->count;
             break;
         case SK_DEFINE:
             body = sk_compile_code(c->vm, c->program, stmt->as.definition.body,
@@ -2262,6 +2276,19 @@ static int sk_execute_attempt(sk_vm *vm, sk_binding *locals,
 
 static sk_table *sk_new_table(sk_vm *vm, size_t line);
 
+static sk_value sk_key_snapshot(sk_vm *vm, sk_value value, size_t line)
+{
+    sk_table *table = sk_require_table(vm, value, line);
+    sk_value result;
+    size_t i;
+    result.type = SK_VALUE_TABLE;
+    result.as.table = sk_new_table(vm, line);
+    for (i = 0; i < table->count; ++i)
+        sk_append(vm, result.as.table, sk_numeric(SK_VALUE_NUMBER, (double)i),
+                  table->entries[i].key, line);
+    return result;
+}
+
 static size_t sk_text_add_size(sk_vm *vm, size_t length, size_t extra, size_t line)
 {
     if (length > (size_t)-1 - extra)
@@ -2452,7 +2479,6 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
     sk_value result = sk_none();
     sk_roots roots;
     sk_program *program;
-    sk_table *table;
     size_t i;
     switch (function.type) {
     case SK_VALUE_PRINT:
@@ -2472,13 +2498,7 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
     case SK_VALUE_KEYS:
         if (count != 1)
             sk_fail(vm, SNAKELET_TYPE_ERROR, line, "keys expects one argument");
-        table = sk_require_table(vm, arguments[0], line);
-        result.type = SK_VALUE_TABLE;
-        result.as.table = sk_new_table(vm, line);
-        for (i = 0; i < table->count; ++i)
-            sk_append(vm, result.as.table, sk_numeric(SK_VALUE_NUMBER, (double)i),
-                      table->entries[i].key, line);
-        return result;
+        return sk_key_snapshot(vm, arguments[0], line);
     case SK_VALUE_STR: case SK_VALUE_TYPE: case SK_VALUE_TO_NUMBER:
         if (count != 1)
             sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected one argument");
@@ -2689,7 +2709,7 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
     sk_table *table;
     sk_function *function;
     sk_fault fault;
-    size_t line, default_count;
+    size_t line, default_count, key_index;
     int returned = 0;
     double start, stop, step;
 
@@ -2828,24 +2848,42 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
             if (sk_integer(vm, vm->stack[vm->stack_count - 1], line) == 0)
                 sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Range step cannot be zero");
             break;
+        case SK_OP_KEYS:
+            value = sk_key_snapshot(vm, vm->stack[vm->stack_count - 1], line);
+            vm->stack[vm->stack_count - 1] = value;
+            sk_push(vm, sk_numeric(SK_VALUE_NUMBER, 0), line);
+            break;
+        case SK_OP_KEY_NEXT:
         case SK_OP_RANGE_NEXT:
-            start = vm->stack[vm->stack_count - 3].as.number;
-            stop = vm->stack[vm->stack_count - 2].as.number;
-            step = vm->stack[vm->stack_count - 1].as.number;
-            if (step > 0 ? start >= stop : start <= stop) {
-                vm->stack_count -= 3;
-                ip = code->instructions + instruction->as.range.end;
-                break;
+            if (instruction->op == SK_OP_KEY_NEXT) {
+                table = vm->stack[vm->stack_count - 2].as.table;
+                key_index = (size_t)vm->stack[vm->stack_count - 1].as.number;
+                if (key_index == table->count) {
+                    vm->stack_count -= 2;
+                    ip = code->instructions + instruction->as.iteration.end;
+                    break;
+                }
+                value = table->entries[key_index].value;
+                vm->stack[vm->stack_count - 1].as.number = (double)(key_index + 1);
+            } else {
+                start = vm->stack[vm->stack_count - 3].as.number;
+                stop = vm->stack[vm->stack_count - 2].as.number;
+                step = vm->stack[vm->stack_count - 1].as.number;
+                if (step > 0 ? start >= stop : start <= stop) {
+                    vm->stack_count -= 3;
+                    ip = code->instructions + instruction->as.iteration.end;
+                    break;
+                }
+                value = sk_numeric(SK_VALUE_NUMBER, start);
+                vm->stack[vm->stack_count - 3].as.number = start + step;
             }
-            vm->stack[vm->stack_count - 3].as.number = start + step;
             roots.locals = locals;
             sk_collect_if_needed(vm);
             scopes[scopes_used++] = locals;
-            value = sk_numeric(SK_VALUE_NUMBER, start);
-            if (instruction->as.range.local)
-                locals = sk_declare(vm, locals, instruction->as.range.name, value, line);
+            if (instruction->as.iteration.local)
+                locals = sk_declare(vm, locals, instruction->as.iteration.name, value, line);
             else
-                sk_set_global(vm, instruction->as.range.name, value, line);
+                sk_set_global(vm, instruction->as.iteration.name, value, line);
             break;
         case SK_OP_TRY:
             roots.locals = locals;

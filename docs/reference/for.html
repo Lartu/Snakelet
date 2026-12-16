@@ -18,15 +18,25 @@
 <a class="back" href="../index.html#conditions-and-loops">← Back to reference index</a>
 <p class="group">Conditions, operators, and loops</p>
 <h1><code>for / range</code></h1>
-<p class="lead">Count up or down by a whole-number step.</p>
+<p class="lead">Iterate over table keys or count by a whole-number step.</p>
 <section><h2>Syntax</h2><pre><code>for i in range(start, stop):
     statement
 
 for local i in range(start, stop, step):
+    statement
+
+for local key in table:
     statement</code></pre></section>
 <section><h2>Example</h2><pre><code>for local i in range(3, 0, -1):
-    print(i)</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>The stop value is excluded. The default step is 1 and a zero step raises <code>ValueError</code>. Bounds and step are evaluated once, in order. Each must be a whole number from −9007199254740991 through 9007199254740991. <code>for local i</code> creates a fresh local for each iteration. <code>for i</code> writes to the global <code>i</code>. A loop with no iterations makes no assignment. Use <code>range</code> in the loop header with either two or three arguments. To loop over table keys, count over the snapshot from <a href="keys.html"><code>keys()</code></a>.</p></aside>
+    print(i)
+
+local inventory = []
+inventory.coin = 3
+for local key in inventory:
+    print(key, " ", inventory[key])</code></pre></section>
+<aside class="note"><h2>What to know</h2><p>With <code>range</code>, the stop value is excluded. The default step is 1 and a zero step raises <code>ValueError</code>. Bounds and step are evaluated once, in order. Each must be a whole number from −9007199254740991 through 9007199254740991. Use <code>range</code> in the loop header with two or three arguments.</p>
+<p>A table loop evaluates its collection expression once and visits a snapshot of its keys in unspecified order. Keys with <code>None</code> values are included. Adding or deleting entries leaves the snapshot intact. Reading a deleted entry by its key raises <code>KeyError</code>. A collection expression that returns a value other than a table raises <code>TypeError</code>.</p>
+<p><code>for local key</code> creates a fresh local for each iteration. <code>for key</code> writes to the global <code>key</code>. A loop with no iterations makes no assignment.</p></aside>
 <p class="guide-link">See also <a href="../reference/while.html"><code>while</code></a>, <a href="../reference/local.html"><code>local and assignment</code></a>.</p>
 <p class="guide-link"><a href="../conditions.html">Conditions guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="while.html"><code>while</code></a></span><span>Next <a href="def.html"><code>def and calls</code></a></span></nav>

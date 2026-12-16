@@ -26,7 +26,7 @@ line to submit a block. `./dont-commit/snek -` reads a script from standard inpu
 without showing prompts. The runner embeds [snakelet.h](snakelet.h).
 
 This build supports nested functions, locals, expressions, `if` / `else`,
-`while`, counted loops, dictionaries, and `try` / `except` / `finally`.
+`while`, counted and table loops, dictionaries, and `try` / `except` / `finally`.
 It compiles source to in-memory bytecode and runs it on a stack VM. A
 mark-and-sweep collector reclaims unreachable values during execution,
 and `snakelet_run` frees the VM when it returns.
@@ -66,8 +66,10 @@ print(numbers[len(numbers) - 1])  # 98
   `for i in range(start, stop)`. The loop counts up by one or takes a
   third argument to step by a different amount. A negative step counts
   down. The loop excludes `stop`. Use `for local i` to give each iteration
-  its own binding, or `for i` to write to the global `i`. `range` is
-  part of the loop form. `while` checks its condition before each iteration.
+  its own binding, or `for i` to write to the global `i`.
+  `for local key in table` visits the keys present when the loop starts,
+  in unspecified order. Use `table[key]` to read the corresponding value.
+  `while` checks its condition before each iteration.
 - **Functions.** `def` defines a function. `return expression` returns one
   value, and reaching the end returns `None`. Calls work inside expressions
   and take commas between arguments. Trailing parameters can have defaults.

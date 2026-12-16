@@ -29,7 +29,7 @@ print(bag[0], " ", len(bag))</code></pre></section>
 <aside class="note"><h2>What to know</h2><p>A list literal starts at key 0. <code>bag.quest</code> is shorthand for <code>bag["quest"]</code>. Keys can be strings or whole numbers between −9007199254740991 and 9007199254740991. Reading a missing key raises <code>KeyError</code>.</p></aside>
 <section id="next-index">
 <h2>Adding and visiting entries</h2>
-<p><code>len(table)</code> counts entries. Use it as the next index when the keys are consecutive and start at zero. For example, <code>[10, 20, 30]</code> has keys 0, 1, and 2. After deleting key 1, the length is 2 and writing at index 2 replaces the value there. For a sparse table or one with named keys, iterate over the snapshot returned by <a href="keys.html"><code>keys()</code></a>.</p>
+<p><code>len(table)</code> counts entries. Use it as the next index when the keys are consecutive and start at zero. For example, <code>[10, 20, 30]</code> has keys 0, 1, and 2. After deleting key 1, the length is 2 and writing at index 2 replaces the value there. Use <a href="for.html"><code>for local key in table</code></a> to visit the keys of any table, including sparse and named keys.</p>
 </section>
 <section id="sharing-and-copying">
 <h2>Sharing and copying tables</h2>
@@ -37,9 +37,7 @@ print(bag[0], " ", len(bag))</code></pre></section>
 <p>To make a shallow copy, create a new table and copy each entry.</p>
 <pre><code>def shallow_copy(source):
     local result = []
-    local names = keys(source)
-    for local i in range(0, len(names)):
-        local key = names[i]
+    for local key in source:
         result[key] = source[key]
     return result</code></pre>
 <p>The copy has its own entries. If an entry holds a nested table, both copies of that entry still refer to the same nested table. For a deep copy, write a function that copies the nested tables too.</p>

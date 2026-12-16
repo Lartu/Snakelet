@@ -129,8 +129,8 @@ deleting a missing key raises `KeyError`. Assigning `None` keeps the key.
 `len(t)` counts all keys, and `del` leaves the other keys as they were.
 
 `len(t)` is a valid next index for a table with consecutive keys
-starting at zero. For a sparse table or one with named keys, traverse
-`keys(t)` to visit the entries. For example, `[10, 20, 30]` has keys
+starting at zero. Use `for local key in t` to visit the keys of any
+table, including sparse and named keys. For example, `[10, 20, 30]` has keys
 `0`, `1`, and `2`. After `del t[1]`, its length is 2 and writing
 `t[len(t)] = 40` replaces the value at key 2.
 
@@ -146,9 +146,7 @@ To make a shallow copy, create a new table and copy each entry.
 ```text
 def shallow_copy(source):
     local result = []
-    local names = keys(source)
-    for local i in range(0, len(names)):
-        local key = names[i]
+    for local key in source:
         result[key] = source[key]
     return result
 ```
@@ -175,6 +173,11 @@ for local i in range(0, 3):
 
 for i in range(3, 0, -1):
     print(i)  # 3, then 2, then 1
+
+local inventory = []
+inventory.coin = 3
+for local key in inventory:
+    print(key, " ", inventory[key])  # coin 3
 ```
 
 `if` runs its block when its condition is true. `else` is optional.
@@ -190,9 +193,15 @@ The loop stops before it reaches or passes `stop`. The bounds and step
 are evaluated once, in order, and must be whole numbers in the same
 range as integer keys. A zero step raises `ValueError`.
 
-Use `range` in the `for ... in range(...)` header. It takes two or
-three arguments. To visit the keys of a table, loop over the zero-based
-snapshot returned by `keys`.
+Use `range` in the `for ... in range(...)` header with two or three
+arguments.
+
+`for key in collection` evaluates the collection expression once and
+visits a snapshot of its table keys in unspecified order. Keys whose
+values are `None` are included. Adding or deleting entries during the
+loop leaves the snapshot intact. Reading a deleted entry by its key
+raises `KeyError`. A collection expression that returns a value other
+than a table raises `TypeError`.
 
 ## Functions
 

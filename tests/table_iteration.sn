@@ -1,0 +1,56 @@
+local inventory = []
+inventory.coin = 3
+inventory[-8] = None
+inventory[14] = "gem"
+
+calls = 0
+def collection():
+    calls = calls + 1
+    return inventory
+
+local seen = []
+local readers = []
+for local key in collection():
+    if key in seen:
+        raise "duplicate key"
+    seen[key] = True
+    def read_key():
+        return key
+    readers[key] = read_key
+    if -8 in inventory:
+        del inventory[-8]
+    inventory.added = True
+
+if calls != 1 or len(seen) != 3:
+    raise "expected a single evaluation and three original keys"
+if not ("coin" in seen and -8 in seen and 14 in seen):
+    raise "expected the original string and numeric keys"
+for local key in seen:
+    if readers[key]() != key:
+        raise "expected a fresh local binding for each key"
+
+key = "untouched"
+for key in []:
+    raise "empty table ran the body"
+if key != "untouched":
+    raise "empty table changed the global loop variable"
+local range = ["value"]
+for key in range:
+    if key != 0:
+        raise "expected a key from the table named range"
+if key != 0:
+    raise "expected the global to hold the key after the loop"
+
+def first_key():
+    for local key in [None]:
+        for local i in range(3, 0, -1):
+            return key + i
+if first_key() != 3:
+    raise "expected a return from nested table and range loops"
+
+try:
+    for local key in "text":
+        raise "non-table ran the body"
+    raise "non-table loop completed"
+except TypeError:
+    print("table iteration passed")

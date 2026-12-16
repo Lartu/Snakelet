@@ -715,12 +715,15 @@ namespace Snakelet
                                 throw new ScriptException(ErrorKind.ValueError, "Range step cannot be zero");
                             for (double i = start; step > 0 ? i < stop : i > stop; i += step)
                             {
-                                var iterationLocals = locals;
-                                if (stmt.LocalLoopVariable)
-                                    iterationLocals = new Binding(stmt.Name, i, locals);
-                                else
-                                    scope[stmt.Name] = i;
-                                flow = Execute(stmt.Body, iterationLocals, source, caught);
+                                flow = ExecuteIteration(stmt, locals, source, caught, i);
+                                if (flow.Returned) return flow;
+                            }
+                            break;
+                        case Stmt.ForKeys:
+                            var keys = RequireTable(Eval(stmt.Value, locals, source)).KeySnapshot();
+                            for (double i = 0; i < keys.Count; ++i)
+                            {
+                                flow = ExecuteIteration(stmt, locals, source, caught, keys[i]);
                                 if (flow.Returned) return flow;
                             }
                             break;
@@ -764,6 +767,16 @@ namespace Snakelet
                 }
             }
             return default(Flow);
+        }
+
+        private Flow ExecuteIteration(Statement stmt, Binding locals, string source,
+                                      ScriptException caught, object value)
+        {
+            if (stmt.LocalLoopVariable)
+                locals = new Binding(stmt.Name, value, locals);
+            else
+                scope[stmt.Name] = value;
+            return Execute(stmt.Body, locals, source, caught);
         }
 
         private Flow Attempt(Statement stmt, Binding locals, string source, ScriptException outer)
@@ -880,7 +893,7 @@ namespace Snakelet
         }
 
         private enum Expr { Literal, Name, Table, Index, Call, Unary, Binary }
-        private enum Stmt { Local, Assign, Delete, Call, If, While, Range, Def, Return, Raise, Try, Import }
+        private enum Stmt { Local, Assign, Delete, Call, If, While, Range, ForKeys, Def, Return, Raise, Try, Import }
 
         private sealed class Expression
         {
@@ -1137,17 +1150,26 @@ namespace Snakelet
                 }
                 if (Match("for"))
                 {
-                    stmt.Kind = Stmt.Range;
                     stmt.LocalLoopVariable = Match("local");
                     stmt.Name = ReadName();
                     Expect("in");
-                    Expect("range");
-                    Expect("(");
-                    stmt.Target = ParseExpression();
-                    Expect(",");
-                    stmt.Value = ParseExpression();
-                    if (Match(",")) stmt.Step = ParseExpression();
-                    Expect(")");
+                    if (Current.Kind == TokenKind.Word && Current.Text == "range" &&
+                        tokens[position + 1].Kind == TokenKind.Symbol && tokens[position + 1].Text == "(")
+                    {
+                        stmt.Kind = Stmt.Range;
+                        Expect("range");
+                        Expect("(");
+                        stmt.Target = ParseExpression();
+                        Expect(",");
+                        stmt.Value = ParseExpression();
+                        if (Match(",")) stmt.Step = ParseExpression();
+                        Expect(")");
+                    }
+                    else
+                    {
+                        stmt.Kind = Stmt.ForKeys;
+                        stmt.Value = ParseExpression();
+                    }
                     stmt.Body = Block();
                     return stmt;
                 }
