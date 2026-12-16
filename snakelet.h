@@ -150,7 +150,7 @@ typedef enum sk_token_kind {
     SK_NAME, SK_NUMBER, SK_STRING, SK_NONE, SK_TRUE, SK_FALSE,
     SK_LOCAL, SK_DEF, SK_RETURN, SK_IF, SK_ELSE, SK_WHILE, SK_FOR, SK_IN, SK_DEL,
     SK_TRY, SK_EXCEPT, SK_FINALLY, SK_RAISE, SK_AS,
-    SK_AND, SK_OR, SK_NOT, SK_NOT_IN, SK_USING,
+    SK_AND, SK_OR, SK_NOT, SK_NOT_IN, SK_USING, SK_NOOP,
     SK_LPAREN, SK_RPAREN, SK_LBRACKET, SK_RBRACKET, SK_COLON, SK_COMMA, SK_DOT,
     SK_ASSIGN, SK_EQ, SK_NE, SK_LT, SK_LE, SK_GT, SK_GE,
     SK_PLUS, SK_MINUS, SK_STAR, SK_SLASH, SK_PERCENT
@@ -270,7 +270,7 @@ struct sk_parameter {
 
 typedef enum sk_stmt_kind {
     SK_LET, SK_SET, SK_DELETE, SK_DO_CALL, SK_BRANCH, SK_WHILE_LOOP, SK_FOR_LOOP,
-    SK_DEFINE, SK_GIVE, SK_TRY_BLOCK, SK_THROW, SK_SHOW, SK_IMPORT
+    SK_DEFINE, SK_GIVE, SK_TRY_BLOCK, SK_THROW, SK_SHOW, SK_IMPORT, SK_DO_NOTHING
 } sk_stmt_kind;
 
 struct sk_handler {
@@ -693,6 +693,129 @@ static int sk_word(sk_text word, const char *literal)
     return word.length == length && memcmp(word.bytes, literal, length) == 0;
 }
 
+static void sk_fail_parts(sk_vm *vm, snakelet_status status, size_t line,
+                          const char *first, const char *second, const char *third,
+                          const char *fourth, const char *fifth, const char *sixth)
+{
+    sk_fault fault;
+    const char *parts[6];
+    char *output;
+    size_t length = 0, count, i;
+    parts[0] = first;
+    parts[1] = second;
+    parts[2] = third;
+    parts[3] = fourth;
+    parts[4] = fifth;
+    parts[5] = sixth;
+    for (i = 0; i < 6 && parts[i]; ++i) {
+        count = strlen(parts[i]);
+        if (count > (size_t)-1 - length)
+            sk_fail(vm, SNAKELET_OUT_OF_MEMORY, line, "Out of memory");
+        length += count;
+    }
+    output = sk_alloc_text(vm, &fault.message, length, line);
+    for (i = 0; i < 6 && parts[i]; ++i) {
+        count = strlen(parts[i]);
+        memcpy(output, parts[i], count);
+        output += count;
+    }
+    fault.status = status;
+    fault.line = line;
+    fault.program = vm->program;
+    sk_throw(vm, fault);
+}
+
+#define SK_PREVIEW_SIZE (40 * 4 + 6)
+
+static size_t sk_utf8_width(const unsigned char *bytes, size_t remaining);
+
+static const char *sk_quote(sk_text text, char *buffer)
+{
+    static const char hex[] = "0123456789abcdef";
+    const unsigned char *bytes = (const unsigned char *)text.bytes;
+    char *out = buffer;
+    size_t offset = 0, count, width;
+    unsigned char c;
+    *out++ = '\'';
+    for (count = 0; offset < text.length && count < 40; ++count, offset += width) {
+        c = bytes[offset];
+        width = sk_utf8_width(bytes + offset, text.length - offset);
+        if (c == '\'' || c == '\\') {
+            *out++ = '\\';
+            *out++ = (char)c;
+        } else if (c == '\n' || c == '\r' || c == '\t') {
+            *out++ = '\\';
+            *out++ = c == '\n' ? 'n' : c == '\r' ? 'r' : 't';
+        } else if (c < 32 || c == 127 || (c >= 128 && width == 1)) {
+            *out++ = '\\';
+            *out++ = 'x';
+            *out++ = hex[c >> 4];
+            *out++ = hex[c & 15];
+        } else {
+            memcpy(out, bytes + offset, width);
+            out += width;
+        }
+    }
+    if (offset < text.length) {
+        memcpy(out, "...", 3);
+        out += 3;
+    }
+    *out++ = '\'';
+    *out = '\0';
+    return buffer;
+}
+
+static const char *sk_found(sk_token token, char *preview)
+{
+    switch (token.kind) {
+    case SK_LINE: return "end of line";
+    case SK_EOF: return "end of input";
+    case SK_INDENT: return "an indented line";
+    case SK_DEDENT: return "the end of the block";
+    case SK_STRING: return "a string literal";
+    default: return sk_quote(token.text, preview);
+    }
+}
+
+static void sk_expected(sk_parser *p, sk_token token, const char *message)
+{
+    char preview[SK_PREVIEW_SIZE];
+    sk_fail_parts(p->vm, SNAKELET_SYNTAX_ERROR, token.line, message, ", found ",
+                  sk_found(token, preview), NULL, NULL, NULL);
+}
+
+static char *sk_count_text(size_t count, char *end)
+{
+    *--end = '\0';
+    do {
+        *--end = (char)('0' + count % 10);
+        count /= 10;
+    } while (count);
+    return end;
+}
+
+static void sk_check_arity(sk_vm *vm, size_t line, sk_text name,
+                           size_t minimum, size_t maximum, size_t count)
+{
+    char preview[SK_PREVIEW_SIZE];
+    char low[sizeof(size_t) * CHAR_BIT + 1], high[sizeof(size_t) * CHAR_BIT + 1];
+    char actual[sizeof(size_t) * CHAR_BIT + 1];
+    char expected[2 * sizeof(size_t) * CHAR_BIT + sizeof("at least  to ")];
+    if (count >= minimum && count <= maximum)
+        return;
+    expected[0] = '\0';
+    if (maximum == (size_t)-1)
+        strcpy(expected, "at least ");
+    strcat(expected, sk_count_text(minimum, low + sizeof(low)));
+    if (minimum != maximum && maximum != (size_t)-1) {
+        strcat(expected, " to ");
+        strcat(expected, sk_count_text(maximum, high + sizeof(high)));
+    }
+    sk_fail_parts(vm, SNAKELET_TYPE_ERROR, line, "Function ", sk_quote(name, preview),
+                  " takes ", expected, minimum == 1 && maximum == 1 ? " argument, got " :
+                  " arguments, got ", sk_count_text(count, actual + sizeof(actual)));
+}
+
 static int sk_digit(char c)
 {
     return c >= '0' && c <= '9';
@@ -715,7 +838,7 @@ static sk_token_kind sk_keyword(sk_text word)
         {"if", SK_IF}, {"else", SK_ELSE}, {"while", SK_WHILE},
         {"for", SK_FOR}, {"in", SK_IN},
         {"try", SK_TRY}, {"except", SK_EXCEPT}, {"finally", SK_FINALLY},
-        {"raise", SK_RAISE}, {"as", SK_AS}, {"using", SK_USING},
+        {"raise", SK_RAISE}, {"as", SK_AS}, {"using", SK_USING}, {"noop", SK_NOOP},
         {"del", SK_DEL}, {"and", SK_AND}, {"or", SK_OR}, {"not", SK_NOT}
     };
     size_t i;
@@ -749,6 +872,8 @@ static void sk_skip_comment(sk_parser *p)
 static void sk_advance(sk_parser *p)
 {
     const char *start;
+    char preview[SK_PREVIEW_SIZE];
+    sk_text unexpected;
     size_t spaces;
     char c;
     int equal;
@@ -763,7 +888,7 @@ static void sk_advance(sk_parser *p)
         if (p->cursor == p->end)
             break;
         if (*p->cursor == '\t')
-            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->line, "Indent with spaces");
+            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->line, "Tab in indentation. Use spaces");
         if (*p->cursor == '#')
             sk_skip_comment(p);
         if (p->cursor == p->end)
@@ -869,12 +994,16 @@ static void sk_advance(sk_parser *p)
     case '>': kind = equal ? SK_GE : SK_GT; p->cursor += equal; break;
     case '!':
         if (!equal)
-            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->line, "Expected !=");
+            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->line, "Use '!=' for inequality");
         kind = SK_NE;
         ++p->cursor;
         break;
     default:
-        sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->line, "Unexpected character");
+        unexpected.bytes = start;
+        unexpected.length = sk_utf8_width((const unsigned char *)start, (size_t)(p->end - start));
+        unexpected.owner = NULL;
+        sk_fail_parts(p->vm, SNAKELET_SYNTAX_ERROR, p->line, "Unexpected character ",
+                      sk_quote(unexpected, preview), NULL, NULL, NULL, NULL);
         return;
     }
     sk_emit(p, kind, start);
@@ -892,7 +1021,7 @@ static sk_token sk_expect(sk_parser *p, sk_token_kind kind, const char *message)
 {
     sk_token token = p->token;
     if (!sk_accept(p, kind))
-        sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, token.line, message);
+        sk_expected(p, token, message);
     return token;
 }
 
@@ -944,6 +1073,7 @@ static sk_value sk_read_string(sk_parser *p, sk_token token)
     char *out = buffer;
     char c;
     sk_text text;
+    char preview[SK_PREVIEW_SIZE];
     while (from < end) {
         c = *from++;
         if (c == '\\') {
@@ -954,7 +1084,11 @@ static sk_value sk_read_string(sk_parser *p, sk_token token)
             case 't': c = '\t'; break;
             case '\'': case '"': case '\\': break;
             default:
-                sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, token.line, "Unknown string escape");
+                text.bytes = from - 1;
+                text.length = sk_utf8_width((const unsigned char *)text.bytes, (size_t)(end - text.bytes));
+                text.owner = token.text.owner;
+                sk_fail_parts(p->vm, SNAKELET_SYNTAX_ERROR, token.line, "Unknown string escape for ",
+                              sk_quote(text, preview), NULL, NULL, NULL, NULL);
             }
         }
         *out++ = c;
@@ -973,13 +1107,14 @@ static sk_expr *sk_expression_list(sk_parser *p, sk_token_kind closing,
     size_t count = 0;
     while (p->token.kind != closing) {
         if (count++ == maximum)
-            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->token.line, "Too many arguments");
+            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->token.line, "A call can have at most 32 arguments");
         *tail = sk_expression(p, 1, depth);
         tail = &(*tail)->next;
         if (!sk_accept(p, SK_COMMA))
             break;
     }
-    sk_expect(p, closing, "Expected closing bracket or parenthesis");
+    sk_expect(p, closing, closing == SK_RPAREN ? "Expected ',' or ')' after an argument" :
+              "Expected ',' or ']' after a table element");
     return head;
 }
 
@@ -1018,10 +1153,10 @@ static sk_expr *sk_primary(sk_parser *p, unsigned int depth)
         return expr;
     case SK_LPAREN:
         expr = sk_expression(p, 1, depth + 1);
-        sk_expect(p, SK_RPAREN, "Expected )");
+        sk_expect(p, SK_RPAREN, "Expected ')' after the expression");
         return expr;
     default:
-        sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, token.line, "Expected an expression");
+        sk_expected(p, token, "Expected an expression");
         return NULL;
     }
 }
@@ -1042,7 +1177,7 @@ static sk_expr *sk_postfix(sk_parser *p, unsigned int depth)
             next = sk_new_expr(p, SK_INDEX, line);
             next->as.index.object = expr;
             next->as.index.key = sk_expression(p, 1, depth + 1);
-            sk_expect(p, SK_RBRACKET, "Expected ]");
+            sk_expect(p, SK_RBRACKET, "Expected ']' after the table key");
         } else if (sk_accept(p, SK_DOT)) {
             name = sk_expect(p, SK_NAME, "Expected a field name");
             next = sk_new_expr(p, SK_INDEX, line);
@@ -1075,7 +1210,7 @@ static sk_expr *sk_expression(sk_parser *p, int minimum, unsigned int depth)
         token = p->token;
         sk_advance(p);
         if (token.kind == SK_NOT) {
-            sk_expect(p, SK_IN, "Expected in after not in a comparison");
+            sk_expect(p, SK_IN, "Expected 'in' after 'not' in a comparison");
             token.kind = SK_NOT_IN;
         }
         binary = sk_new_expr(p, SK_BINARY, token.line);
@@ -1092,8 +1227,8 @@ static sk_expr *sk_expression(sk_parser *p, int minimum, unsigned int depth)
 static sk_stmt *sk_parse_block(sk_parser *p)
 {
     sk_stmt *body;
-    sk_expect(p, SK_COLON, "Expected :");
-    sk_expect(p, SK_LINE, "Expected a newline before the block");
+    sk_expect(p, SK_COLON, "Expected ':' after the block header");
+    sk_expect(p, SK_LINE, "Expected a new line after ':'");
     sk_expect(p, SK_INDENT, "Expected an indented block");
     ++p->block_depth;
     body = sk_parse_statements(p);
@@ -1105,6 +1240,7 @@ static sk_stmt *sk_parse_block(sk_parser *p)
 static void sk_parse_definition(sk_parser *p, sk_stmt *stmt)
 {
     sk_token name;
+    char preview[SK_PREVIEW_SIZE];
     sk_parameter *parameter;
     sk_parameter **tail = &stmt->as.definition.parameters;
     size_t count = 0;
@@ -1113,14 +1249,16 @@ static void sk_parse_definition(sk_parser *p, sk_stmt *stmt)
     stmt->as.definition.local = p->block_depth != 0;
     stmt->as.definition.name = sk_expect(p, SK_NAME, "Expected a function name").text;
     *tail = NULL;
-    sk_expect(p, SK_LPAREN, "Expected (");
+    sk_expect(p, SK_LPAREN, "Expected '(' after the function name");
     while (p->token.kind != SK_RPAREN) {
         if (count++ == SK_MAX_ARGUMENTS)
-            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->token.line, "Too many parameters");
+            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->token.line, "A function can have at most 32 parameters");
         name = sk_expect(p, SK_NAME, "Expected a parameter name");
         for (parameter = stmt->as.definition.parameters; parameter; parameter = parameter->next) {
-            if (sk_text_equal(parameter->name, name.text))
-                sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, name.line, "Duplicate parameter name");
+            if (sk_text_equal(parameter->name, name.text)) {
+                sk_fail_parts(p->vm, SNAKELET_SYNTAX_ERROR, name.line, "Duplicate parameter ",
+                              sk_quote(name.text, preview), NULL, NULL, NULL, NULL);
+            }
         }
         parameter = (sk_parameter *)sk_parse_alloc(p, sizeof(*parameter), name.line);
         parameter->name = name.text;
@@ -1130,14 +1268,16 @@ static void sk_parse_definition(sk_parser *p, sk_stmt *stmt)
             parameter->fallback = sk_expression(p, 1, 0);
             saw_default = 1;
         } else if (saw_default) {
-            sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, name.line, "Required parameter follows a default");
+            sk_fail_parts(p->vm, SNAKELET_SYNTAX_ERROR, name.line, "Required parameter ",
+                          sk_quote(name.text, preview), " follows a parameter with a default",
+                          NULL, NULL, NULL);
         }
         *tail = parameter;
         tail = &parameter->next;
         if (!sk_accept(p, SK_COMMA))
             break;
     }
-    sk_expect(p, SK_RPAREN, "Expected )");
+    sk_expect(p, SK_RPAREN, "Expected ',' or ')' after a parameter");
     p->handler_depth = 0;
     stmt->as.definition.body = sk_parse_block(p);
     p->handler_depth = handler_depth;
@@ -1149,7 +1289,7 @@ static void sk_parse_for(sk_parser *p, sk_stmt *stmt)
     stmt->as.for_loop.start = NULL;
     stmt->as.for_loop.local = sk_accept(p, SK_LOCAL);
     stmt->as.for_loop.name = sk_expect(p, SK_NAME, "Expected a loop variable").text;
-    sk_expect(p, SK_IN, "Expected in");
+    sk_expect(p, SK_IN, "Expected 'in' after the loop variable");
     if (p->token.kind == SK_NAME && sk_word(p->token.text, "range")) {
         sk_parser lookahead = *p;
         sk_advance(&lookahead);
@@ -1160,7 +1300,7 @@ static void sk_parse_for(sk_parser *p, sk_stmt *stmt)
             sk_expect(p, SK_COMMA, "Expected a comma between range bounds");
             stmt->as.for_loop.stop = sk_expression(p, 1, 0);
             stmt->as.for_loop.step = sk_accept(p, SK_COMMA) ? sk_expression(p, 1, 0) : NULL;
-            sk_expect(p, SK_RPAREN, "Expected ) after range arguments");
+            sk_expect(p, SK_RPAREN, "Expected ')' after the range arguments");
         }
     }
     if (!stmt->as.for_loop.start)
@@ -1170,6 +1310,7 @@ static void sk_parse_for(sk_parser *p, sk_stmt *stmt)
 
 static snakelet_status sk_error_kind(sk_parser *p, sk_token token)
 {
+    char preview[SK_PREVIEW_SIZE];
     static const struct {
         const char *name;
         snakelet_status status;
@@ -1185,7 +1326,8 @@ static snakelet_status sk_error_kind(sk_parser *p, sk_token token)
         if (sk_word(token.text, kinds[i].name))
             return kinds[i].status;
     }
-    sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, token.line, "Unknown exception kind");
+    sk_fail_parts(p->vm, SNAKELET_SYNTAX_ERROR, token.line, "Unknown exception kind ",
+                  sk_quote(token.text, preview), NULL, NULL, NULL, NULL);
     return SNAKELET_OK;
 }
 
@@ -1226,6 +1368,8 @@ static sk_stmt *sk_parse_statement(sk_parser *p)
     sk_expr *expr;
     stmt->line = p->token.line;
     stmt->next = NULL;
+    if (p->token.kind == SK_INDENT)
+        sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, stmt->line, "Unexpected indentation");
     if (sk_accept(p, SK_IF)) {
         stmt->kind = SK_BRANCH;
         stmt->as.branch.condition = sk_expression(p, 1, 0);
@@ -1257,7 +1401,7 @@ static sk_stmt *sk_parse_statement(sk_parser *p)
     if (sk_accept(p, SK_LOCAL)) {
         stmt->kind = SK_LET;
         stmt->as.local.name = sk_expect(p, SK_NAME, "Expected a local name").text;
-        sk_expect(p, SK_ASSIGN, "Expected = after the local name");
+        sk_expect(p, SK_ASSIGN, "Expected '=' after the local name");
         stmt->as.local.value = sk_expression(p, 1, 0);
     } else if (sk_accept(p, SK_RETURN)) {
         stmt->kind = SK_GIVE;
@@ -1265,6 +1409,8 @@ static sk_stmt *sk_parse_statement(sk_parser *p)
     } else if (sk_accept(p, SK_USING)) {
         stmt->kind = SK_IMPORT;
         stmt->as.module = sk_expect(p, SK_NAME, "Expected a module name after using").text;
+    } else if (sk_accept(p, SK_NOOP)) {
+        stmt->kind = SK_DO_NOTHING;
     } else if (sk_accept(p, SK_RAISE)) {
         stmt->kind = SK_THROW;
         stmt->as.expression = p->token.kind == SK_LINE ? NULL : sk_expression(p, 1, 0);
@@ -1289,7 +1435,8 @@ static sk_stmt *sk_parse_statement(sk_parser *p)
             else if (expr->kind == SK_CALL)
                 stmt->kind = SK_DO_CALL;
             else
-                sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, stmt->line, "Expected an assignment or function call");
+                sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, stmt->line,
+                        "An expression used as a statement must be a function call");
             stmt->as.expression = expr;
         }
     }
@@ -1329,6 +1476,7 @@ typedef struct sk_instruction {
         sk_value constant;
         sk_text name;
         sk_token_kind operation;
+        const char *description;
         size_t index;
         struct {
             sk_text name;
@@ -1350,6 +1498,7 @@ struct sk_code {
     const sk_text *parameters;
     size_t arity;
     size_t required;
+    sk_text name;
 };
 
 static void sk_mark_defaults(sk_allocation **gray, const sk_function *function)
@@ -1525,7 +1674,7 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
 {
     const sk_expr *target;
     const sk_parameter *parameter;
-    const sk_code *body;
+    sk_code *body;
     const sk_try_code *attempt;
     sk_instruction *instruction;
     size_t line, start, skip, done;
@@ -1533,6 +1682,8 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
         line = stmt->line;
         sk_emit_instruction(c, SK_OP_TICK, line);
         switch (stmt->kind) {
+        case SK_DO_NOTHING:
+            break;
         case SK_LET:
             sk_compile_expression(c, stmt->as.local.value, 0);
             sk_emit_instruction(c, SK_OP_LOCAL, line)->as.name = stmt->as.local.name;
@@ -1585,9 +1736,9 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
                 sk_emit_instruction(c, SK_OP_KEYS, line);
             } else {
                 sk_compile_expression(c, stmt->as.for_loop.start, 0);
-                sk_emit_instruction(c, SK_OP_INTEGER, line);
+                sk_emit_instruction(c, SK_OP_INTEGER, line)->as.description = "range start";
                 sk_compile_expression(c, stmt->as.for_loop.stop, 0);
-                sk_emit_instruction(c, SK_OP_INTEGER, line);
+                sk_emit_instruction(c, SK_OP_INTEGER, line)->as.description = "range stop";
                 if (stmt->as.for_loop.step) {
                     sk_compile_expression(c, stmt->as.for_loop.step, 0);
                     sk_emit_instruction(c, SK_OP_RANGE_STEP, line);
@@ -1609,6 +1760,7 @@ static void sk_compile_statements(sk_compiler *c, const sk_stmt *stmt)
         case SK_DEFINE:
             body = sk_compile_code(c->vm, c->program, stmt->as.definition.body,
                                    stmt->as.definition.parameters);
+            body->name = stmt->as.definition.name;
             for (parameter = stmt->as.definition.parameters; parameter; parameter = parameter->next) {
                 if (parameter->fallback)
                     sk_compile_expression(c, parameter->fallback, 0);
@@ -1656,6 +1808,7 @@ static sk_code *sk_compile_code(sk_vm *vm, sk_program *program, const sk_stmt *s
     code->instructions = NULL;
     code->count = code->arity = code->required = 0;
     code->parameters = NULL;
+    code->name = sk_static_text("");
     for (parameter = parameters; parameter; parameter = parameter->next) {
         ++code->arity;
         if (!parameter->fallback)
@@ -1782,18 +1935,32 @@ static void sk_assign_name(sk_vm *vm, sk_binding *locals, sk_text name,
         sk_set_global(vm, name, value, line);
 }
 
-static double sk_number(sk_vm *vm, sk_value value, size_t line)
+static const char *sk_type_name(sk_value value);
+
+static void sk_wrong_type(sk_vm *vm, size_t line, const char *expected, sk_value value)
+{
+    sk_fail_parts(vm, SNAKELET_TYPE_ERROR, line, expected, ", got ",
+                  sk_type_name(value), NULL, NULL, NULL);
+}
+
+static double sk_number(sk_vm *vm, sk_value value, size_t line, const char *expected)
 {
     if (value.type != SK_VALUE_NUMBER)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected a number");
+        sk_wrong_type(vm, line, expected, value);
     return value.as.number;
 }
 
-static double sk_integer(sk_vm *vm, sk_value value, size_t line)
+static void sk_invalid_integer(sk_vm *vm, sk_value value, size_t line, const char *role);
+
+static double sk_integer(sk_vm *vm, sk_value value, size_t line, const char *role)
 {
-    double number = sk_number(vm, value, line);
+    double number;
+    if (value.type != SK_VALUE_NUMBER)
+        sk_fail_parts(vm, SNAKELET_TYPE_ERROR, line, role, " must be a whole number, got ",
+                      sk_type_name(value), NULL, NULL, NULL);
+    number = value.as.number;
     if (!(number >= -SK_MAX_INTEGER && number <= SK_MAX_INTEGER) || floor(number) != number)
-        sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Expected a whole number in range");
+        sk_invalid_integer(vm, value, line, role);
     return number;
 }
 
@@ -1843,10 +2010,10 @@ static size_t sk_text_advance(sk_text text, size_t offset, double count)
     return offset;
 }
 
-static sk_text sk_require_string(sk_vm *vm, sk_value value, size_t line)
+static sk_text sk_require_string(sk_vm *vm, sk_value value, size_t line, const char *expected)
 {
     if (value.type != SK_VALUE_STRING)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected a string");
+        sk_wrong_type(vm, line, expected, value);
     return value.as.string;
 }
 
@@ -1872,9 +2039,8 @@ static sk_value sk_trim_text(sk_vm *vm, const sk_value *arguments, size_t count,
     sk_text text;
     const unsigned char *bytes;
     size_t first = 0, last = 0, offset, width;
-    if (count != 1)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "trim expects one argument");
-    text = sk_require_string(vm, arguments[0], line);
+    sk_check_arity(vm, line, sk_static_text("trim"), 1, 1, count);
+    text = sk_require_string(vm, arguments[0], line, "trim text must be a string");
     bytes = (const unsigned char *)text.bytes;
     while (first < text.length) {
         width = sk_utf8_width(bytes + first, text.length - first);
@@ -1924,12 +2090,11 @@ static sk_value sk_find_text(sk_vm *vm, const sk_value *arguments, size_t count,
     sk_text text, needle;
     double start = 0;
     size_t index = 0, offset = 0, match;
-    if (count != 2 && count != 3)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "find expects two or three arguments");
-    text = sk_require_string(vm, arguments[0], line);
-    needle = sk_require_string(vm, arguments[1], line);
+    sk_check_arity(vm, line, sk_static_text("find"), 2, 3, count);
+    text = sk_require_string(vm, arguments[0], line, "find text must be a string");
+    needle = sk_require_string(vm, arguments[1], line, "find needle must be a string");
     if (count == 3)
-        start = sk_integer(vm, arguments[2], line);
+        start = sk_integer(vm, arguments[2], line, "find start");
     if (start < 0)
         sk_fail(vm, SNAKELET_VALUE_ERROR, line, "find expects a non-negative start");
     while (offset < text.length && (double)index < start) {
@@ -1953,14 +2118,11 @@ static sk_value sk_substr(sk_vm *vm, const sk_value *arguments, size_t count, si
     sk_text text;
     double start, length = 0;
     size_t first, end;
-    if (count != 2 && count != 3)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "substr expects two or three arguments");
-    if (arguments[0].type != SK_VALUE_STRING)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "substr expects a string");
-    text = arguments[0].as.string;
-    start = sk_integer(vm, arguments[1], line);
+    sk_check_arity(vm, line, sk_static_text("substr"), 2, 3, count);
+    text = sk_require_string(vm, arguments[0], line, "substr text must be a string");
+    start = sk_integer(vm, arguments[1], line, "substr start");
     if (count == 3)
-        length = sk_integer(vm, arguments[2], line);
+        length = sk_integer(vm, arguments[2], line, "substr length");
     if (start < 0 || length < 0)
         sk_fail(vm, SNAKELET_VALUE_ERROR, line, "substr expects non-negative bounds");
     first = sk_text_advance(text, 0, start);
@@ -1972,17 +2134,19 @@ static sk_value sk_substr(sk_vm *vm, const sk_value *arguments, size_t count, si
     return sk_string(sk_copy_text(vm, text.bytes + first, end - first));
 }
 
-static sk_table *sk_require_table(sk_vm *vm, sk_value value, size_t line)
+static sk_table *sk_require_table(sk_vm *vm, sk_value value, size_t line, const char *expected)
 {
     if (value.type != SK_VALUE_TABLE)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected a table");
+        sk_wrong_type(vm, line, expected, value);
     return value.as.table;
 }
 
 static void sk_check_key(sk_vm *vm, sk_value key, size_t line)
 {
+    if (key.type != SK_VALUE_STRING && key.type != SK_VALUE_NUMBER)
+        sk_wrong_type(vm, line, "Table keys must be strings or whole numbers", key);
     if (key.type != SK_VALUE_STRING)
-        sk_integer(vm, key, line);
+        sk_integer(vm, key, line, "Table key");
 }
 
 static int sk_truth(sk_value value)
@@ -2058,9 +2222,26 @@ static sk_value sk_to_string(sk_vm *vm, sk_value value, size_t line)
     return sk_string(sk_copy_text(vm, text.bytes, text.length));
 }
 
+static void sk_invalid_integer(sk_vm *vm, sk_value value, size_t line, const char *role)
+{
+    char number[SK_NUMBER_TEXT_SIZE];
+    sk_text text = sk_format_value(vm, value, number, 1, line);
+    const char *expected = value.as.number < -SK_MAX_INTEGER || value.as.number > SK_MAX_INTEGER
+        ? " must be between -9007199254740991 and 9007199254740991, got "
+        : " must be a whole number, got ";
+    sk_fail_parts(vm, SNAKELET_VALUE_ERROR, line, role, expected, text.bytes, NULL, NULL, NULL);
+}
+
 static int sk_number_space(char c)
 {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+
+static void sk_bad_number_text(sk_vm *vm, sk_text text, size_t line)
+{
+    char preview[SK_PREVIEW_SIZE];
+    sk_fail_parts(vm, SNAKELET_VALUE_ERROR, line, "number cannot convert ",
+                  sk_quote(text, preview), " to a finite number", NULL, NULL, NULL);
 }
 
 static double sk_parse_number(sk_vm *vm, sk_text text, size_t line)
@@ -2086,7 +2267,7 @@ static double sk_parse_number(sk_vm *vm, sk_text text, size_t line)
             ++cursor;
     }
     if (cursor == digits || (point == digits && cursor == point + 1))
-        sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Invalid number text");
+        sk_bad_number_text(vm, text, line);
     if (cursor < end && (*cursor == 'e' || *cursor == 'E')) {
         ++cursor;
         if (cursor < end && (*cursor == '+' || *cursor == '-'))
@@ -2095,10 +2276,10 @@ static double sk_parse_number(sk_vm *vm, sk_text text, size_t line)
         while (cursor < end && sk_digit(*cursor))
             ++cursor;
         if (cursor == digits)
-            sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Invalid number text");
+            sk_bad_number_text(vm, text, line);
     }
     if (cursor != end)
-        sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Invalid number text");
+        sk_bad_number_text(vm, text, line);
 
     /* Keep the script syntax independent of the host's decimal separator. */
     decimal = point ? localeconv()->decimal_point : "";
@@ -2122,7 +2303,7 @@ static double sk_parse_number(sk_vm *vm, sk_text text, size_t line)
     number = strtod(buffer, &parsed);
     if (parsed != buffer + length || !(number >= -DBL_MAX && number <= DBL_MAX) ||
         (errno == ERANGE && fabs(number) >= DBL_MAX))
-        sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Invalid number text");
+        sk_bad_number_text(vm, text, line);
     return number;
 }
 
@@ -2276,9 +2457,9 @@ static int sk_execute_attempt(sk_vm *vm, sk_binding *locals,
 
 static sk_table *sk_new_table(sk_vm *vm, size_t line);
 
-static sk_value sk_key_snapshot(sk_vm *vm, sk_value value, size_t line)
+static sk_value sk_key_snapshot(sk_vm *vm, sk_value value, size_t line, const char *expected)
 {
-    sk_table *table = sk_require_table(vm, value, line);
+    sk_table *table = sk_require_table(vm, value, line, expected);
     sk_value result;
     size_t i;
     result.type = SK_VALUE_TABLE;
@@ -2303,14 +2484,13 @@ static sk_value sk_split_text(sk_vm *vm, const sk_value *arguments, size_t count
     sk_table *table;
     size_t offset = 0, match;
     double limit = -1;
-    if (count != 2 && count != 3)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "split expects two or three arguments");
-    text = sk_require_string(vm, arguments[0], line);
-    separator = sk_require_string(vm, arguments[1], line);
+    sk_check_arity(vm, line, sk_static_text("split"), 2, 3, count);
+    text = sk_require_string(vm, arguments[0], line, "split text must be a string");
+    separator = sk_require_string(vm, arguments[1], line, "split separator must be a string");
     if (separator.length == 0)
         sk_fail(vm, SNAKELET_VALUE_ERROR, line, "split separator cannot be empty");
     if (count == 3)
-        limit = sk_integer(vm, arguments[2], line);
+        limit = sk_integer(vm, arguments[2], line, "split maxsplit");
     if (limit < -1)
         sk_fail(vm, SNAKELET_VALUE_ERROR, line, "maxsplit must be -1 or non-negative");
     table = sk_new_table(vm, line);
@@ -2338,10 +2518,9 @@ static sk_value sk_join_text(sk_vm *vm, const sk_value *arguments, size_t count,
     sk_text separator, text, *parts;
     size_t i, length = 0;
     char *output;
-    if (count != 2)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "join expects two arguments");
-    table = sk_require_table(vm, arguments[0], line);
-    separator = sk_require_string(vm, arguments[1], line);
+    sk_check_arity(vm, line, sk_static_text("join"), 2, 2, count);
+    table = sk_require_table(vm, arguments[0], line, "join items must be a table");
+    separator = sk_require_string(vm, arguments[1], line, "join separator must be a string");
     if (table->count == 0)
         return sk_string(sk_static_text(""));
     if (table->count > (size_t)-1 / sizeof(*parts))
@@ -2355,7 +2534,7 @@ static sk_value sk_join_text(sk_vm *vm, const sk_value *arguments, size_t count,
     }
     for (i = 0; i < table->count; ++i) {
         entry = &table->entries[i];
-        text = sk_require_string(vm, entry->value, line);
+        text = sk_require_string(vm, entry->value, line, "join table values must be strings");
         parts[(size_t)entry->key.as.number] = text;
         if (i)
             length = sk_text_add_size(vm, length, separator.length, line);
@@ -2378,11 +2557,10 @@ static sk_value sk_replace_text(sk_vm *vm, const sk_value *arguments, size_t cou
     sk_text text, old, replacement, result;
     size_t start = 0, end = 0, match, length = 0;
     char *output;
-    if (count != 3)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "replace expects three arguments");
-    text = sk_require_string(vm, arguments[0], line);
-    old = sk_require_string(vm, arguments[1], line);
-    replacement = sk_require_string(vm, arguments[2], line);
+    sk_check_arity(vm, line, sk_static_text("replace"), 3, 3, count);
+    text = sk_require_string(vm, arguments[0], line, "replace text must be a string");
+    old = sk_require_string(vm, arguments[1], line, "replace search text must be a string");
+    replacement = sk_require_string(vm, arguments[2], line, "replace replacement must be a string");
     if (sk_text_equal(old, replacement))
         return arguments[0];
     if (old.length == 0) {
@@ -2430,11 +2608,11 @@ static double sk_extremum(sk_vm *vm, sk_type type, const sk_value *arguments,
 {
     double result, value;
     size_t i;
-    if (count < 2)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected at least two numbers");
-    result = sk_number(vm, arguments[0], line);
+    sk_check_arity(vm, line, sk_static_text(type == SK_VALUE_MIN ? "min" : "max"),
+                   2, (size_t)-1, count);
+    result = sk_number(vm, arguments[0], line, "Expected a numeric argument");
     for (i = 1; i < count; ++i) {
-        value = sk_number(vm, arguments[i], line);
+        value = sk_number(vm, arguments[i], line, "Expected a numeric argument");
         if (type == SK_VALUE_MIN ? value < result : value > result)
             result = value;
     }
@@ -2444,10 +2622,14 @@ static double sk_extremum(sk_vm *vm, sk_type type, const sk_value *arguments,
 static double sk_unary_math(sk_vm *vm, sk_type type, const sk_value *arguments,
                             size_t count, size_t line)
 {
+    static const char *const names[] = {"abs", "floor", "ceil", "sqrt", "sin", "cos"};
+    const char *name = names[type - SK_VALUE_ABS];
     double value;
-    if (count != 1)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected one number");
-    value = sk_number(vm, arguments[0], line);
+    sk_check_arity(vm, line, sk_static_text(name), 1, 1, count);
+    if (arguments[0].type != SK_VALUE_NUMBER)
+        sk_fail_parts(vm, SNAKELET_TYPE_ERROR, line, name, " expects a number, got ",
+                      sk_type_name(arguments[0]), NULL, NULL, NULL);
+    value = arguments[0].as.number;
     switch (type) {
     case SK_VALUE_ABS: return fabs(value);
     case SK_VALUE_FLOOR: return floor(value);
@@ -2464,10 +2646,9 @@ static double sk_unary_math(sk_vm *vm, sk_type type, const sk_value *arguments,
 static double sk_atan2(sk_vm *vm, const sk_value *arguments, size_t count, size_t line)
 {
     double y, x;
-    if (count != 2)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "atan2 expects two numbers");
-    y = sk_number(vm, arguments[0], line);
-    x = sk_number(vm, arguments[1], line);
+    sk_check_arity(vm, line, sk_static_text("atan2"), 2, 2, count);
+    y = sk_number(vm, arguments[0], line, "atan2 y must be a number");
+    x = sk_number(vm, arguments[1], line, "atan2 x must be a number");
     return y == 0 && x == 0 ? 0 : atan2(y, x);
 }
 
@@ -2487,21 +2668,19 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
         sk_write(vm, "\n", 1, line);
         return result;
     case SK_VALUE_LEN:
-        if (count != 1)
-            sk_fail(vm, SNAKELET_TYPE_ERROR, line, "len expects one argument");
+        sk_check_arity(vm, line, sk_static_text("len"), 1, 1, count);
         if (arguments[0].type == SK_VALUE_STRING)
             return sk_numeric(SK_VALUE_NUMBER, (double)sk_text_length(arguments[0].as.string));
         if (arguments[0].type == SK_VALUE_TABLE)
             return sk_numeric(SK_VALUE_NUMBER, (double)arguments[0].as.table->count);
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "len expects a string or table");
+        sk_wrong_type(vm, line, "len expects a string or table", arguments[0]);
         return result;
     case SK_VALUE_KEYS:
-        if (count != 1)
-            sk_fail(vm, SNAKELET_TYPE_ERROR, line, "keys expects one argument");
-        return sk_key_snapshot(vm, arguments[0], line);
+        sk_check_arity(vm, line, sk_static_text("keys"), 1, 1, count);
+        return sk_key_snapshot(vm, arguments[0], line, "keys expects a table");
     case SK_VALUE_STR: case SK_VALUE_TYPE: case SK_VALUE_TO_NUMBER:
-        if (count != 1)
-            sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected one argument");
+        sk_check_arity(vm, line, sk_static_text(function.type == SK_VALUE_STR ? "str" :
+                       function.type == SK_VALUE_TYPE ? "type" : "number"), 1, 1, count);
         if (function.type == SK_VALUE_STR)
             return sk_to_string(vm, arguments[0], line);
         if (function.type == SK_VALUE_TYPE)
@@ -2509,7 +2688,7 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
         if (arguments[0].type == SK_VALUE_NUMBER)
             return arguments[0];
         if (arguments[0].type != SK_VALUE_STRING)
-            sk_fail(vm, SNAKELET_TYPE_ERROR, line, "number expects a string or number");
+            sk_wrong_type(vm, line, "number expects a string or number", arguments[0]);
         return sk_numeric(SK_VALUE_NUMBER, sk_parse_number(vm, arguments[0].as.string, line));
     case SK_VALUE_SUBSTR:
         return sk_substr(vm, arguments, count, line);
@@ -2533,7 +2712,7 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
     default: break;
     }
     if (function.type != SK_VALUE_FUNCTION && function.type != SK_VALUE_NATIVE)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, "Expected a function");
+        sk_wrong_type(vm, line, "Can only call a function", function);
     if (vm->call_depth == SK_MAX_DEPTH)
         sk_fail(vm, SNAKELET_RUNTIME_ERROR, line, "Too many nested calls");
     ++vm->call_depth;
@@ -2542,15 +2721,13 @@ static sk_value sk_invoke(sk_vm *vm, sk_value function, const sk_value *argument
         --vm->call_depth;
         return result;
     }
+    code = function.as.function->code;
+    sk_check_arity(vm, line, code->name, code->required, code->arity, count);
     program = vm->program;
     sk_push_roots(vm, &roots);
     roots.program = program;
     vm->program = function.as.function->program;
     locals = function.as.function->locals;
-    code = function.as.function->code;
-    if (count < code->required || count > code->arity)
-        sk_fail(vm, SNAKELET_TYPE_ERROR, line, count < code->required ?
-                "Too few arguments" : "Too many arguments");
     for (i = 0; i < code->arity; ++i) {
         result = i < count ? arguments[i] : function.as.function->defaults[i - code->required];
         locals = sk_declare(vm, locals, code->parameters[i], result, line);
@@ -2592,6 +2769,21 @@ static sk_value sk_concat(sk_vm *vm, sk_text left, sk_text right, size_t line)
     return sk_string(text);
 }
 
+static const char *sk_numeric_operator(sk_token_kind op)
+{
+    switch (op) {
+    case SK_LT: return "'<'";
+    case SK_LE: return "'<='";
+    case SK_GT: return "'>'";
+    case SK_GE: return "'>='";
+    case SK_PLUS: return "'+'";
+    case SK_MINUS: return "'-'";
+    case SK_STAR: return "'*'";
+    case SK_SLASH: return "'/'";
+    default: return "'%'";
+    }
+}
+
 static sk_value sk_binary_value(sk_vm *vm, sk_token_kind op,
                                 sk_value left, sk_value right, size_t line)
 {
@@ -2601,7 +2793,9 @@ static sk_value sk_binary_value(sk_vm *vm, sk_token_kind op,
     case SK_EQ: return sk_numeric(SK_VALUE_BOOL, sk_value_equal(left, right));
     case SK_NE: return sk_numeric(SK_VALUE_BOOL, !sk_value_equal(left, right));
     case SK_IN: case SK_NOT_IN:
-        table = sk_require_table(vm, right, line);
+        table = sk_require_table(vm, right, line, op == SK_IN ?
+                                 "Right operand of 'in' must be a table" :
+                                 "Right operand of 'not in' must be a table");
         sk_check_key(vm, left, line);
         if (op == SK_IN)
             return sk_numeric(SK_VALUE_BOOL, sk_find(table, left) != NULL);
@@ -2610,8 +2804,11 @@ static sk_value sk_binary_value(sk_vm *vm, sk_token_kind op,
     }
     if (op == SK_PLUS && left.type == SK_VALUE_STRING && right.type == SK_VALUE_STRING)
         return sk_concat(vm, left.as.string, right.as.string, line);
-    a = sk_number(vm, left, line);
-    b = sk_number(vm, right, line);
+    if (left.type != SK_VALUE_NUMBER || right.type != SK_VALUE_NUMBER)
+        sk_fail_parts(vm, SNAKELET_TYPE_ERROR, line, "Operator ", sk_numeric_operator(op),
+                      " cannot use ", sk_type_name(left), " and ", sk_type_name(right));
+    a = left.as.number;
+    b = right.as.number;
     switch (op) {
     case SK_LT: return sk_numeric(SK_VALUE_BOOL, a < b);
     case SK_LE: return sk_numeric(SK_VALUE_BOOL, a <= b);
@@ -2622,7 +2819,7 @@ static sk_value sk_binary_value(sk_vm *vm, sk_token_kind op,
     case SK_STAR: result = a * b; break;
     default:
         if (b == 0)
-            sk_fail(vm, SNAKELET_ZERO_DIVISION_ERROR, line, "Division by zero");
+            sk_fail(vm, SNAKELET_ZERO_DIVISION_ERROR, line, op == SK_SLASH ? "Division by zero" : "Remainder by zero");
         if (op == SK_SLASH) {
             result = a / b;
         } else {
@@ -2640,8 +2837,12 @@ static sk_value sk_binary_value(sk_vm *vm, sk_token_kind op,
 static sk_entry *sk_require_entry(sk_vm *vm, sk_table *table, sk_value key, size_t line)
 {
     sk_entry *entry = sk_find(table, key);
-    if (entry == NULL)
-        sk_fail(vm, SNAKELET_KEY_ERROR, line, "Table key is missing");
+    if (entry == NULL) {
+        char preview[SK_PREVIEW_SIZE], number[SK_NUMBER_TEXT_SIZE];
+        const char *name = key.type == SK_VALUE_STRING ? sk_quote(key.as.string, preview) :
+            sk_format_value(vm, key, number, 1, line).bytes;
+        sk_fail_parts(vm, SNAKELET_KEY_ERROR, line, "Table has no key ", name, NULL, NULL, NULL, NULL);
+    }
     return entry;
 }
 
@@ -2746,7 +2947,7 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
         case SK_OP_DELETE:
             key = vm->stack[--vm->stack_count];
             object = vm->stack[--vm->stack_count];
-            table = sk_require_table(vm, object, line);
+            table = sk_require_table(vm, object, line, "Can only index a table");
             sk_check_key(vm, key, line);
             if (instruction->op == SK_OP_GET) {
                 sk_push(vm, sk_require_entry(vm, table, key, line)->value, line);
@@ -2777,7 +2978,7 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
             if (instruction->as.operation == SK_NOT)
                 value = sk_numeric(SK_VALUE_BOOL, !sk_truth(value));
             else
-                value = sk_numeric(SK_VALUE_NUMBER, -sk_number(vm, value, line));
+                value = sk_numeric(SK_VALUE_NUMBER, -sk_number(vm, value, line, "Unary '-' expects a number"));
             vm->stack[vm->stack_count - 1] = value;
             break;
         case SK_OP_BINARY:
@@ -2842,14 +3043,15 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
             function->locals = locals;
             break;
         case SK_OP_INTEGER:
-            sk_integer(vm, vm->stack[vm->stack_count - 1], line);
+            sk_integer(vm, vm->stack[vm->stack_count - 1], line, instruction->as.description);
             break;
         case SK_OP_RANGE_STEP:
-            if (sk_integer(vm, vm->stack[vm->stack_count - 1], line) == 0)
+            if (sk_integer(vm, vm->stack[vm->stack_count - 1], line, "range step") == 0)
                 sk_fail(vm, SNAKELET_VALUE_ERROR, line, "Range step cannot be zero");
             break;
         case SK_OP_KEYS:
-            value = sk_key_snapshot(vm, vm->stack[vm->stack_count - 1], line);
+            value = sk_key_snapshot(vm, vm->stack[vm->stack_count - 1], line,
+                                    "Can only iterate over a table");
             vm->stack[vm->stack_count - 1] = value;
             sk_push(vm, sk_numeric(SK_VALUE_NUMBER, 0), line);
             break;
@@ -2894,7 +3096,7 @@ static int sk_execute(sk_vm *vm, sk_binding *locals, const sk_code *code,
         case SK_OP_RAISE:
             value = vm->stack[--vm->stack_count];
             if (value.type != SK_VALUE_STRING)
-                sk_fail(vm, SNAKELET_TYPE_ERROR, line, "raise expects a string");
+                sk_wrong_type(vm, line, "raise expects a string", value);
             fault.status = SNAKELET_RUNTIME_ERROR;
             fault.line = line;
             fault.message = value.as.string;

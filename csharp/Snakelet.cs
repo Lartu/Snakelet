@@ -38,9 +38,10 @@ namespace Snakelet
         {
             get
             {
+                object normalized = Key(key);
                 object value;
-                if (!TryGet(key, out value))
-                    throw new ScriptException(ErrorKind.KeyError, "Table key is missing");
+                if (!values.TryGetValue(normalized, out value))
+                    throw Vm.MissingKey(normalized);
                 return value;
             }
             set { values[Key(key)] = Vm.Normalize(value); }
@@ -49,6 +50,13 @@ namespace Snakelet
         public bool Contains(object key) { return values.ContainsKey(Key(key)); }
         public bool TryGet(object key, out object value) { return values.TryGetValue(Key(key), out value); }
         public bool Remove(object key) { return values.Remove(Key(key)); }
+
+        internal void Delete(object key)
+        {
+            object normalized = Key(key);
+            if (!values.Remove(normalized))
+                throw Vm.MissingKey(normalized);
+        }
 
         internal Table KeySnapshot()
         {
@@ -65,8 +73,8 @@ namespace Snakelet
             if (key is string)
                 return key;
             if (!(key is double))
-                throw new ScriptException(ErrorKind.TypeError, "Expected a string or integer key");
-            return Vm.Integer((double)key);
+                throw Vm.WrongType("Table keys must be strings or whole numbers", key);
+            return Vm.Integer(key, "Table key");
         }
     }
 
@@ -99,15 +107,15 @@ namespace Snakelet
             globals.Add("print", new NativeFunction(Print));
             globals.Add("len", new NativeFunction(Length));
             globals.Add("keys", new NativeFunction(Keys));
-            globals.Add("str", UnaryBuiltin(value => value is double && (double)value == 0 ? "0" : Format(value)));
-            globals.Add("number", UnaryBuiltin(ParseNumber));
-            globals.Add("type", UnaryBuiltin(TypeName));
+            globals.Add("str", UnaryBuiltin("str", value => value is double && (double)value == 0 ? "0" : Format(value)));
+            globals.Add("number", UnaryBuiltin("number", ParseNumber));
+            globals.Add("type", UnaryBuiltin("type", TypeName));
             globals.Add("substr", new NativeFunction(Substring));
             globals.Add("find", new NativeFunction(FindText));
             globals.Add("split", new NativeFunction(SplitText));
             globals.Add("join", new NativeFunction(JoinText));
             globals.Add("replace", new NativeFunction(ReplaceText));
-            globals.Add("trim", UnaryBuiltin(TrimText));
+            globals.Add("trim", UnaryBuiltin("trim", TrimText));
             globals.Add("min", new NativeFunction((vm, values) => Extremum(values, true)));
             globals.Add("max", new NativeFunction((vm, values) => Extremum(values, false)));
             AddUnaryMath("abs", Math.Abs);
@@ -230,10 +238,16 @@ namespace Snakelet
             return Finite(number);
         }
 
-        internal static double Integer(double number)
+        internal static double Integer(object value, string role)
         {
-            if (!(number >= -MaxInteger && number <= MaxInteger) || Math.Floor(number) != number)
-                throw new ScriptException(ErrorKind.ValueError, "Expected a whole number in range");
+            if (!(value is double))
+                throw WrongType(role + " must be a whole number", value);
+            double number = (double)value;
+            if (!(number >= -MaxInteger && number <= MaxInteger))
+                throw new ScriptException(ErrorKind.ValueError,
+                    role + " must be between -9007199254740991 and 9007199254740991, got " + Format(number));
+            if (Math.Floor(number) != number)
+                throw new ScriptException(ErrorKind.ValueError, role + " must be a whole number, got " + Format(number));
             return number;
         }
 
@@ -244,18 +258,72 @@ namespace Snakelet
             return number;
         }
 
-        private static double Number(object value)
+        internal static ScriptException WrongType(string expected, object value)
+        {
+            return new ScriptException(ErrorKind.TypeError, expected + ", got " + TypeName(value));
+        }
+
+        private static void CheckArity(string name, int minimum, int maximum, int count)
+        {
+            if (count >= minimum && count <= maximum)
+                return;
+            string expected = minimum.ToString(CultureInfo.InvariantCulture);
+            if (maximum == int.MaxValue)
+                expected = "at least " + expected;
+            else if (minimum != maximum)
+                expected += " to " + maximum.ToString(CultureInfo.InvariantCulture);
+            string units = minimum == 1 && maximum == 1 ? " argument" : " arguments";
+            throw new ScriptException(ErrorKind.TypeError, "Function " + Quote(name) + " takes " +
+                expected + units + ", got " + count.ToString(CultureInfo.InvariantCulture));
+        }
+
+        internal static ScriptException MissingKey(object key)
+        {
+            var text = key as string;
+            return new ScriptException(ErrorKind.KeyError, "Table has no key " +
+                (text != null ? Quote(text) : Format(key)));
+        }
+
+        private static string Quote(string text)
+        {
+            var preview = new StringBuilder().Append('\'');
+            int offset = 0;
+            for (int count = 0; offset < text.Length && count < 40; ++count)
+            {
+                char c = text[offset];
+                int width = CodePointWidth(text, offset);
+                switch (c)
+                {
+                    case '\'': case '\\': preview.Append('\\').Append(c); break;
+                    case '\n': preview.Append("\\n"); break;
+                    case '\r': preview.Append("\\r"); break;
+                    case '\t': preview.Append("\\t"); break;
+                    default:
+                        if (c < 32 || c == 127)
+                            preview.Append("\\x").Append(((int)c).ToString("x2", CultureInfo.InvariantCulture));
+                        else
+                            preview.Append(text, offset, width);
+                        break;
+                }
+                offset += width;
+            }
+            if (offset < text.Length)
+                preview.Append("...");
+            return preview.Append('\'').ToString();
+        }
+
+        private static double Number(object value, string expected)
         {
             if (!(value is double))
-                throw new ScriptException(ErrorKind.TypeError, "Expected a number");
+                throw WrongType(expected, value);
             return (double)value;
         }
 
-        private static Table RequireTable(object value)
+        private static Table RequireTable(object value, string expected)
         {
             var table = value as Table;
             if (table == null)
-                throw new ScriptException(ErrorKind.TypeError, "Expected a table");
+                throw WrongType(expected, value);
             return table;
         }
 
@@ -275,8 +343,7 @@ namespace Snakelet
 
         private static object Length(Vm vm, object[] values)
         {
-            if (values.Length != 1)
-                throw new ScriptException(ErrorKind.TypeError, "len expects one argument");
+            CheckArity("len", 1, 1, values.Length);
             var text = values[0] as string;
             if (text != null)
             {
@@ -288,14 +355,13 @@ namespace Snakelet
             var table = values[0] as Table;
             if (table != null)
                 return (double)table.Count;
-            throw new ScriptException(ErrorKind.TypeError, "len expects a string or table");
+            throw WrongType("len expects a string or table", values[0]);
         }
 
         private static object Keys(Vm vm, object[] values)
         {
-            if (values.Length != 1)
-                throw new ScriptException(ErrorKind.TypeError, "keys expects one argument");
-            return RequireTable(values[0]).KeySnapshot();
+            CheckArity("keys", 1, 1, values.Length);
+            return RequireTable(values[0], "keys expects a table").KeySnapshot();
         }
 
         private static int CodePointWidth(string text, int index)
@@ -315,13 +381,10 @@ namespace Snakelet
 
         private static object Substring(Vm vm, object[] values)
         {
-            if (values.Length != 2 && values.Length != 3)
-                throw new ScriptException(ErrorKind.TypeError, "substr expects two or three arguments");
-            var text = values[0] as string;
-            if (text == null)
-                throw new ScriptException(ErrorKind.TypeError, "substr expects a string");
-            double start = Integer(Number(values[1]));
-            double length = values.Length == 3 ? Integer(Number(values[2])) : 0;
+            CheckArity("substr", 2, 3, values.Length);
+            string text = RequireString(values[0], "substr text must be a string");
+            double start = Integer(values[1], "substr start");
+            double length = values.Length == 3 ? Integer(values[2], "substr length") : 0;
             if (start < 0 || length < 0)
                 throw new ScriptException(ErrorKind.ValueError, "substr expects non-negative bounds");
             int first = AdvanceText(text, 0, start);
@@ -329,11 +392,11 @@ namespace Snakelet
             return text.Substring(first, end - first);
         }
 
-        private static string RequireString(object value)
+        private static string RequireString(object value, string expected)
         {
             var text = value as string;
             if (text == null)
-                throw new ScriptException(ErrorKind.TypeError, "Expected a string");
+                throw WrongType(expected, value);
             return text;
         }
 
@@ -347,7 +410,7 @@ namespace Snakelet
 
         private static object TrimText(object value)
         {
-            string text = RequireString(value);
+            string text = RequireString(value, "trim text must be a string");
             int first = 0, end = text.Length;
             while (first < end && TextSpace(text[first]))
                 ++first;
@@ -375,10 +438,10 @@ namespace Snakelet
 
         private static object FindText(Vm vm, object[] values)
         {
-            if (values.Length != 2 && values.Length != 3)
-                throw new ScriptException(ErrorKind.TypeError, "find expects two or three arguments");
-            string text = RequireString(values[0]), needle = RequireString(values[1]);
-            double start = values.Length == 3 ? Integer(Number(values[2])) : 0;
+            CheckArity("find", 2, 3, values.Length);
+            string text = RequireString(values[0], "find text must be a string");
+            string needle = RequireString(values[1], "find needle must be a string");
+            double start = values.Length == 3 ? Integer(values[2], "find start") : 0;
             if (start < 0)
                 throw new ScriptException(ErrorKind.ValueError, "find expects a non-negative start");
             int index = 0, offset = 0;
@@ -396,12 +459,12 @@ namespace Snakelet
 
         private static object SplitText(Vm vm, object[] values)
         {
-            if (values.Length != 2 && values.Length != 3)
-                throw new ScriptException(ErrorKind.TypeError, "split expects two or three arguments");
-            string text = RequireString(values[0]), separator = RequireString(values[1]);
+            CheckArity("split", 2, 3, values.Length);
+            string text = RequireString(values[0], "split text must be a string");
+            string separator = RequireString(values[1], "split separator must be a string");
             if (separator.Length == 0)
                 throw new ScriptException(ErrorKind.ValueError, "split separator cannot be empty");
-            double limit = values.Length == 3 ? Integer(Number(values[2])) : -1;
+            double limit = values.Length == 3 ? Integer(values[2], "split maxsplit") : -1;
             if (limit < -1)
                 throw new ScriptException(ErrorKind.ValueError, "maxsplit must be -1 or non-negative");
             var parts = new Table();
@@ -422,10 +485,9 @@ namespace Snakelet
 
         private static object JoinText(Vm vm, object[] values)
         {
-            if (values.Length != 2)
-                throw new ScriptException(ErrorKind.TypeError, "join expects two arguments");
-            var table = RequireTable(values[0]);
-            string separator = RequireString(values[1]);
+            CheckArity("join", 2, 2, values.Length);
+            var table = RequireTable(values[0], "join items must be a table");
+            string separator = RequireString(values[1], "join separator must be a string");
             var parts = new string[table.Count];
             for (int i = 0; i < parts.Length; ++i)
             {
@@ -433,16 +495,16 @@ namespace Snakelet
                     throw new ScriptException(ErrorKind.KeyError, "join needs consecutive numeric keys from 0");
             }
             for (int i = 0; i < parts.Length; ++i)
-                parts[i] = RequireString(table[(double)i]);
+                parts[i] = RequireString(table[(double)i], "join table values must be strings");
             return string.Join(separator, parts);
         }
 
         private static object ReplaceText(Vm vm, object[] values)
         {
-            if (values.Length != 3)
-                throw new ScriptException(ErrorKind.TypeError, "replace expects three arguments");
-            string text = RequireString(values[0]), old = RequireString(values[1]);
-            string replacement = RequireString(values[2]);
+            CheckArity("replace", 3, 3, values.Length);
+            string text = RequireString(values[0], "replace text must be a string");
+            string old = RequireString(values[1], "replace search text must be a string");
+            string replacement = RequireString(values[2], "replace replacement must be a string");
             if (old == replacement)
                 return text;
             if (old.Length == 0)
@@ -474,18 +536,18 @@ namespace Snakelet
         {
             globals.Add(name, new NativeFunction((vm, values) =>
             {
-                if (values.Length != 1)
-                    throw new ScriptException(ErrorKind.TypeError, "Expected one number");
-                return operation(Number(values[0]));
+                CheckArity(name, 1, 1, values.Length);
+                if (!(values[0] is double))
+                    throw WrongType(name + " expects a number", values[0]);
+                return operation((double)values[0]);
             }));
         }
 
-        private static NativeFunction UnaryBuiltin(Func<object, object> operation)
+        private static NativeFunction UnaryBuiltin(string name, Func<object, object> operation)
         {
             return (vm, values) =>
             {
-                if (values.Length != 1)
-                    throw new ScriptException(ErrorKind.TypeError, "Expected one argument");
+                CheckArity(name, 1, 1, values.Length);
                 return operation(values[0]);
             };
         }
@@ -496,7 +558,7 @@ namespace Snakelet
                 return value;
             var text = value as string;
             if (text == null)
-                throw new ScriptException(ErrorKind.TypeError, "number expects a string or number");
+                throw WrongType("number expects a string or number", value);
             const NumberStyles style = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite |
                 NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
             double number;
@@ -504,11 +566,11 @@ namespace Snakelet
             if (text.IndexOf('\0') >= 0 ||
                 !double.TryParse(text, style, CultureInfo.InvariantCulture, out number) ||
                 double.IsInfinity(number) || double.IsNaN(number))
-                throw new ScriptException(ErrorKind.ValueError, "Invalid number text");
+                throw new ScriptException(ErrorKind.ValueError, "number cannot convert " + Quote(text) + " to a finite number");
             return number;
         }
 
-        private static object TypeName(object value)
+        private static string TypeName(object value)
         {
             if (value == null) return "none";
             if (value is bool) return "boolean";
@@ -521,12 +583,11 @@ namespace Snakelet
 
         private static double Extremum(object[] values, bool minimum)
         {
-            if (values.Length < 2)
-                throw new ScriptException(ErrorKind.TypeError, "Expected at least two numbers");
-            double result = Number(values[0]);
+            CheckArity(minimum ? "min" : "max", 2, int.MaxValue, values.Length);
+            double result = Number(values[0], "Expected a numeric argument");
             for (int i = 1; i < values.Length; ++i)
             {
-                double value = Number(values[i]);
+                double value = Number(values[i], "Expected a numeric argument");
                 if (minimum ? value < result : value > result)
                     result = value;
             }
@@ -542,9 +603,9 @@ namespace Snakelet
 
         private static object Atan2(Vm vm, object[] values)
         {
-            if (values.Length != 2)
-                throw new ScriptException(ErrorKind.TypeError, "atan2 expects two numbers");
-            double y = Number(values[0]), x = Number(values[1]);
+            CheckArity("atan2", 2, 2, values.Length);
+            double y = Number(values[0], "atan2 y must be a number");
+            double x = Number(values[1], "atan2 x must be a number");
             return y == 0 && x == 0 ? 0 : Math.Atan2(y, x);
         }
 
@@ -613,9 +674,11 @@ namespace Snakelet
             var native = function as NativeFunction;
             var closure = function as Closure;
             if (closure == null && native == null)
-                throw new ScriptException(ErrorKind.TypeError, "Expected a function", source, line);
-            if (arguments.Length > MaxArguments || callDepth == MaxDepth)
-                throw new ScriptException(ErrorKind.RuntimeError, "Call limit exceeded", source, line);
+                throw At(WrongType("Can only call a function", function), source, line);
+            if (arguments.Length > MaxArguments)
+                throw new ScriptException(ErrorKind.RuntimeError, "A call can have at most 32 arguments", source, line);
+            if (callDepth == MaxDepth)
+                throw new ScriptException(ErrorKind.RuntimeError, "Too many nested calls", source, line);
             ++callDepth;
             try
             {
@@ -634,9 +697,7 @@ namespace Snakelet
                     throw new ScriptException(ErrorKind.ValueError, "Function belongs to another VM", source, line);
                 var parameters = closure.Definition.Parameters;
                 int required = closure.Definition.Required;
-                if (arguments.Length < required || arguments.Length > parameters.Count)
-                    throw new ScriptException(ErrorKind.TypeError,
-                        arguments.Length < required ? "Too few arguments" : "Too many arguments", source, line);
+                CheckArity(closure.Definition.Name, required, parameters.Count, arguments.Length);
                 var locals = closure.Locals;
                 for (int i = 0; i < parameters.Count; ++i)
                 {
@@ -673,6 +734,8 @@ namespace Snakelet
                     Flow flow;
                     switch (stmt.Kind)
                     {
+                        case Stmt.Noop:
+                            break;
                         case Stmt.Local:
                             locals = new Binding(stmt.Name, Eval(stmt.Value, locals, source), locals);
                             break;
@@ -682,15 +745,14 @@ namespace Snakelet
                                 Assign(locals, stmt.Target.Name, value);
                             else
                             {
-                                var table = RequireTable(Eval(stmt.Target.Left, locals, source));
+                                var table = RequireTable(Eval(stmt.Target.Left, locals, source), "Can only index a table");
                                 table[Eval(stmt.Target.Right, locals, source)] = value;
                             }
                             break;
                         case Stmt.Delete:
                             var target = stmt.Target;
-                            var entries = RequireTable(Eval(target.Left, locals, source));
-                            if (!entries.Remove(Eval(target.Right, locals, source)))
-                                throw new ScriptException(ErrorKind.KeyError, "Table key is missing");
+                            var entries = RequireTable(Eval(target.Left, locals, source), "Can only index a table");
+                            entries.Delete(Eval(target.Right, locals, source));
                             break;
                         case Stmt.Call:
                             Eval(stmt.Value, locals, source);
@@ -708,9 +770,9 @@ namespace Snakelet
                             }
                             break;
                         case Stmt.Range:
-                            double start = Integer(Number(Eval(stmt.Target, locals, source)));
-                            double stop = Integer(Number(Eval(stmt.Value, locals, source)));
-                            double step = stmt.Step == null ? 1 : Integer(Number(Eval(stmt.Step, locals, source)));
+                            double start = Integer(Eval(stmt.Target, locals, source), "range start");
+                            double stop = Integer(Eval(stmt.Value, locals, source), "range stop");
+                            double step = stmt.Step == null ? 1 : Integer(Eval(stmt.Step, locals, source), "range step");
                             if (step == 0)
                                 throw new ScriptException(ErrorKind.ValueError, "Range step cannot be zero");
                             for (double i = start; step > 0 ? i < stop : i > stop; i += step)
@@ -720,7 +782,7 @@ namespace Snakelet
                             }
                             break;
                         case Stmt.ForKeys:
-                            var keys = RequireTable(Eval(stmt.Value, locals, source)).KeySnapshot();
+                            var keys = RequireTable(Eval(stmt.Value, locals, source), "Can only iterate over a table").KeySnapshot();
                             for (double i = 0; i < keys.Count; ++i)
                             {
                                 flow = ExecuteIteration(stmt, locals, source, caught, keys[i]);
@@ -750,9 +812,7 @@ namespace Snakelet
                         case Stmt.Raise:
                             if (stmt.Value == null)
                                 throw caught;
-                            var message = Eval(stmt.Value, locals, source) as string;
-                            if (message == null)
-                                throw new ScriptException(ErrorKind.TypeError, "raise expects a string");
+                            string message = RequireString(Eval(stmt.Value, locals, source), "raise expects a string");
                             throw new ScriptException(ErrorKind.RuntimeError, message);
                         case Stmt.Try:
                             flow = Attempt(stmt, locals, source, caught);
@@ -828,7 +888,7 @@ namespace Snakelet
                             table[i] = Eval(expr.Items[i], locals, source);
                         return table;
                     case Expr.Index:
-                        var entries = RequireTable(Eval(expr.Left, locals, source));
+                        var entries = RequireTable(Eval(expr.Left, locals, source), "Can only index a table");
                         return entries[Eval(expr.Right, locals, source)];
                     case Expr.Call:
                         var function = Eval(expr.Left, locals, source);
@@ -838,7 +898,7 @@ namespace Snakelet
                         return Invoke(function, args, source, expr.Line);
                     case Expr.Unary:
                         var operand = Eval(expr.Left, locals, source);
-                        return expr.Operator == "not" ? (object)!Truth(operand) : -Number(operand);
+                        return expr.Operator == "not" ? (object)!Truth(operand) : -Number(operand, "Unary '-' expects a number");
                     default:
                         return Binary(expr, locals, source);
                 }
@@ -861,12 +921,15 @@ namespace Snakelet
                 case "and": case "or": return right;
                 case "==": return Equal(left, right);
                 case "!=": return !Equal(left, right);
-                case "in": return RequireTable(right).Contains(left);
-                case "not in": return !RequireTable(right).Contains(left);
+                case "in": return RequireTable(right, "Right operand of 'in' must be a table").Contains(left);
+                case "not in": return !RequireTable(right, "Right operand of 'not in' must be a table").Contains(left);
             }
             if (op == "+" && left is string && right is string)
                 return (string)left + (string)right;
-            double a = Number(left), b = Number(right);
+            if (!(left is double) || !(right is double))
+                throw new ScriptException(ErrorKind.TypeError,
+                    "Operator '" + op + "' cannot use " + TypeName(left) + " and " + TypeName(right));
+            double a = (double)left, b = (double)right;
             switch (op)
             {
                 case "<": return a < b;
@@ -877,7 +940,7 @@ namespace Snakelet
                 case "-": return Finite(a - b);
                 case "*": return Finite(a * b);
             }
-            if (b == 0) throw new ScriptException(ErrorKind.ZeroDivisionError, "Division by zero");
+            if (b == 0) throw new ScriptException(ErrorKind.ZeroDivisionError, op == "/" ? "Division by zero" : "Remainder by zero");
             if (op == "/") return Finite(a / b);
             double remainder = a % b;
             if (remainder != 0 && (remainder < 0) != (b < 0)) remainder += b;
@@ -893,7 +956,7 @@ namespace Snakelet
         }
 
         private enum Expr { Literal, Name, Table, Index, Call, Unary, Binary }
-        private enum Stmt { Local, Assign, Delete, Call, If, While, Range, ForKeys, Def, Return, Raise, Try, Import }
+        private enum Stmt { Local, Assign, Delete, Call, If, While, Range, ForKeys, Def, Return, Raise, Try, Import, Noop }
 
         private sealed class Expression
         {
@@ -949,7 +1012,7 @@ namespace Snakelet
             {
                 "None", "none", "True", "true", "False", "false", "local", "def", "return",
                 "if", "else", "while", "for", "in", "del", "try", "except", "finally",
-                "raise", "as", "and", "or", "not", "using"
+                "raise", "as", "and", "or", "not", "using", "noop"
             };
             private readonly string name;
             private readonly List<Token> tokens = new List<Token>();
@@ -984,7 +1047,7 @@ namespace Snakelet
                     int column = 0;
                     while (column < text.Length && text[column] == ' ') ++column;
                     if (column == text.Length) continue;
-                    if (text[column] == '\t') throw Syntax(line, "Indent with spaces");
+                    if (text[column] == '\t') throw Syntax(line, "Tab in indentation. Use spaces");
                     if (text[column] == '#') continue;
                     if (column > indents[indents.Count - 1])
                     {
@@ -1040,11 +1103,12 @@ namespace Snakelet
                     }
                     else
                     {
-                        if ("()[]:,.+-*/%=!<>".IndexOf(c) < 0) throw Syntax(line, "Unexpected character");
+                        if ("()[]:,.+-*/%=!<>".IndexOf(c) < 0)
+                            throw Syntax(line, "Unexpected character " + Quote(text.Substring(start, CodePointWidth(text, start))));
                         if ("=!<>".IndexOf(c) >= 0 && column < text.Length && text[column] == '=')
                             ++column;
                         else if (c == '!')
-                            throw Syntax(line, "Expected !=");
+                            throw Syntax(line, "Use '!=' for inequality");
                         tokens.Add(new Token(TokenKind.Symbol, text.Substring(start, column - start), line));
                     }
                 }
@@ -1067,7 +1131,9 @@ namespace Snakelet
                             case 'r': c = '\r'; break;
                             case 't': c = '\t'; break;
                             case '\'': case '"': case '\\': break;
-                            default: throw Syntax(line, "Unknown string escape");
+                            default:
+                                throw Syntax(line, "Unknown string escape for " +
+                                    Quote(text.Substring(column - 1, CodePointWidth(text, column - 1))));
                         }
                     }
                     value.Append(c);
@@ -1083,22 +1149,37 @@ namespace Snakelet
                 return true;
             }
 
-            private void Expect(string token)
+            private ScriptException Expected(Token token, string message)
             {
-                if (!Match(token)) throw Syntax(Current.Line, "Expected " + token);
+                string found;
+                switch (token.Kind)
+                {
+                    case TokenKind.Line: found = "end of line"; break;
+                    case TokenKind.End: found = "end of input"; break;
+                    case TokenKind.Indent: found = "an indented line"; break;
+                    case TokenKind.Dedent: found = "the end of the block"; break;
+                    case TokenKind.String: found = "a string literal"; break;
+                    default: found = Quote(token.Text); break;
+                }
+                return Syntax(token.Line, message + ", found " + found);
+            }
+
+            private void Expect(string token, string message = null)
+            {
+                if (!Match(token)) throw Expected(Current, message ?? ("Expected " + Quote(token)));
             }
 
             private void Expect(TokenKind kind, string message)
             {
-                if (Current.Kind != kind) throw Syntax(Current.Line, message);
+                if (Current.Kind != kind) throw Expected(Current, message);
                 ++position;
             }
 
-            private string ReadName()
+            private string ReadName(string message)
             {
                 var token = Current;
                 if (token.Kind != TokenKind.Word || Keywords.Contains(token.Text))
-                    throw Syntax(token.Line, "Expected a name");
+                    throw Expected(token, message);
                 ++position;
                 return token.Text;
             }
@@ -1120,8 +1201,8 @@ namespace Snakelet
 
             private List<Statement> Block()
             {
-                Expect(":");
-                Expect(TokenKind.Line, "Expected a newline before the block");
+                Expect(":", "Expected ':' after the block header");
+                Expect(TokenKind.Line, "Expected a new line after ':'");
                 Expect(TokenKind.Indent, "Expected an indented block");
                 ++blockDepth;
                 var body = Statements();
@@ -1132,6 +1213,8 @@ namespace Snakelet
 
             private Statement ParseStatement()
             {
+                if (Current.Kind == TokenKind.Indent)
+                    throw Syntax(Current.Line, "Unexpected indentation");
                 var stmt = new Statement { Line = Current.Line };
                 if (Match("if"))
                 {
@@ -1151,8 +1234,8 @@ namespace Snakelet
                 if (Match("for"))
                 {
                     stmt.LocalLoopVariable = Match("local");
-                    stmt.Name = ReadName();
-                    Expect("in");
+                    stmt.Name = ReadName("Expected a loop variable");
+                    Expect("in", "Expected 'in' after the loop variable");
                     if (Current.Kind == TokenKind.Word && Current.Text == "range" &&
                         tokens[position + 1].Kind == TokenKind.Symbol && tokens[position + 1].Text == "(")
                     {
@@ -1160,10 +1243,10 @@ namespace Snakelet
                         Expect("range");
                         Expect("(");
                         stmt.Target = ParseExpression();
-                        Expect(",");
+                        Expect(",", "Expected a comma between range bounds");
                         stmt.Value = ParseExpression();
                         if (Match(",")) stmt.Step = ParseExpression();
-                        Expect(")");
+                        Expect(")", "Expected ')' after the range arguments");
                     }
                     else
                     {
@@ -1178,14 +1261,18 @@ namespace Snakelet
                 if (Match("local"))
                 {
                     stmt.Kind = Stmt.Local;
-                    stmt.Name = ReadName();
-                    Expect("=");
+                    stmt.Name = ReadName("Expected a local name");
+                    Expect("=", "Expected '=' after the local name");
                     stmt.Value = ParseExpression();
                 }
                 else if (Match("using"))
                 {
                     stmt.Kind = Stmt.Import;
-                    stmt.Name = ReadName();
+                    stmt.Name = ReadName("Expected a module name after using");
+                }
+                else if (Match("noop"))
+                {
+                    stmt.Kind = Stmt.Noop;
                 }
                 else if (Match("return"))
                 {
@@ -1219,7 +1306,7 @@ namespace Snakelet
                     else
                     {
                         if (expression.Kind != Expr.Call)
-                            throw Syntax(stmt.Line, "Expected an assignment or function call");
+                            throw Syntax(stmt.Line, "An expression used as a statement must be a function call");
                         stmt.Kind = Stmt.Call;
                         stmt.Value = expression;
                     }
@@ -1232,16 +1319,19 @@ namespace Snakelet
             {
                 stmt.Kind = Stmt.Def;
                 stmt.Nested = blockDepth > 0;
-                stmt.Name = ReadName();
+                stmt.Name = ReadName("Expected a function name");
                 stmt.Parameters = new List<string>();
-                Expect("(");
+                Expect("(", "Expected '(' after the function name");
                 if (!Match(")"))
                 {
                     for (;;)
                     {
-                        string parameter = ReadName();
-                        if (stmt.Parameters.Count == MaxArguments || stmt.Parameters.Contains(parameter))
-                            throw Syntax(stmt.Line, "Too many or duplicate parameters");
+                        int line = Current.Line;
+                        if (stmt.Parameters.Count == MaxArguments)
+                            throw Syntax(line, "A function can have at most 32 parameters");
+                        string parameter = ReadName("Expected a parameter name");
+                        if (stmt.Parameters.Contains(parameter))
+                            throw Syntax(line, "Duplicate parameter " + Quote(parameter));
                         stmt.Parameters.Add(parameter);
                         if (Match("="))
                         {
@@ -1252,10 +1342,11 @@ namespace Snakelet
                         else
                         {
                             if (stmt.DefaultExpressions != null)
-                                throw Syntax(stmt.Line, "Required parameter follows a default");
+                                throw Syntax(line, "Required parameter " + Quote(parameter) +
+                                    " follows a parameter with a default");
                             ++stmt.Required;
                         }
-                        if (!Match(",")) { Expect(")"); break; }
+                        if (!Match(",")) { Expect(")", "Expected ',' or ')' after a parameter"); break; }
                         if (Match(")")) break;
                     }
                 }
@@ -1280,12 +1371,12 @@ namespace Snakelet
                     if (!catchesAll)
                     {
                         int line = Current.Line;
-                        var kind = ReadName();
+                        var kind = ReadName("Expected an exception kind");
                         ErrorKind error;
                         if (!Enum.TryParse(kind, out error) || error.ToString() != kind)
-                            throw Syntax(line, "Unknown exception kind");
+                            throw Syntax(line, "Unknown exception kind " + Quote(kind));
                         handler.Kind = error;
-                        if (Match("as")) handler.Name = ReadName();
+                        if (Match("as")) handler.Name = ReadName("Expected an error variable");
                     }
                     ++handlerDepth;
                     handler.Body = Block();
@@ -1330,7 +1421,7 @@ namespace Snakelet
                     token = Current;
                     ++position;
                     string op = token.Text;
-                    if (op == "not") { Expect("in"); op = "not in"; }
+                    if (op == "not") { Expect("in", "Expected 'in' after 'not' in a comparison"); op = "not in"; }
                     var right = ParseExpression(precedence + 1, depth + 1);
                     left = CheckDepth(new Expression { Kind = Expr.Binary, Line = token.Line,
                         Operator = op, Left = left, Right = right });
@@ -1351,12 +1442,13 @@ namespace Snakelet
                     else if (Match("["))
                     {
                         var key = ParseExpression(1, depth + 1);
-                        Expect("]");
+                        Expect("]", "Expected ']' after the table key");
                         expr = new Expression { Kind = Expr.Index, Line = line, Left = expr, Right = key };
                     }
                     else if (Match("."))
                         expr = new Expression { Kind = Expr.Index, Line = line, Left = expr,
-                            Right = new Expression { Kind = Expr.Literal, Line = line, Value = ReadName() } };
+                            Right = new Expression { Kind = Expr.Literal, Line = line,
+                                Value = ReadName("Expected a field name") } };
                     else return expr;
                     CheckDepth(expr);
                 }
@@ -1368,9 +1460,14 @@ namespace Snakelet
                 if (Match(closing)) return items;
                 for (;;)
                 {
-                    if (items.Count == maximum) throw Syntax(Current.Line, "Too many arguments");
+                    if (items.Count == maximum) throw Syntax(Current.Line, "A call can have at most 32 arguments");
                     items.Add(ParseExpression(1, depth + 1));
-                    if (!Match(",")) { Expect(closing); return items; }
+                    if (!Match(","))
+                    {
+                        Expect(closing, closing == ")" ? "Expected ',' or ')' after an argument" :
+                            "Expected ',' or ']' after a table element");
+                        return items;
+                    }
                     if (Match(closing)) return items;
                 }
             }
@@ -1381,7 +1478,7 @@ namespace Snakelet
                 if (Match("("))
                 {
                     var expr = ParseExpression(1, depth + 1);
-                    Expect(")");
+                    Expect(")", "Expected ')' after the expression");
                     return expr;
                 }
                 if (Match("["))
@@ -1415,10 +1512,11 @@ namespace Snakelet
                         case "True": case "true": literal.Value = true; break;
                         case "False": case "false": literal.Value = false; break;
                         default:
-                            return new Expression { Kind = Expr.Name, Line = token.Line, Name = ReadName() };
+                            return new Expression { Kind = Expr.Name, Line = token.Line,
+                                Name = ReadName("Expected an expression") };
                     }
                 }
-                else throw Syntax(token.Line, "Expected an expression");
+                else throw Expected(token, "Expected an expression");
                 ++position;
                 return literal;
             }

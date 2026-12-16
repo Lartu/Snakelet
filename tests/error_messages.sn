@@ -1,0 +1,58 @@
+local settings = []
+try:
+    del settings["speaker\nvolume"]
+    raise "expected KeyError"
+except KeyError as message:
+    if message != "Table has no key 'speaker\\nvolume'":
+        raise message
+
+try:
+    print(settings[-3])
+    raise "expected KeyError"
+except KeyError as message:
+    if message != "Table has no key -3":
+        raise message
+
+def resize(width, height = 10):
+    return width * height
+
+try:
+    resize()
+    raise "expected TypeError"
+except TypeError as message:
+    if message != "Function 'resize' takes 1 to 2 arguments, got 0":
+        raise message
+
+try:
+    local result = "10" + 2
+    raise "expected TypeError"
+except TypeError as message:
+    if message != "Operator '+' cannot use string and number":
+        raise message
+
+try:
+    for local key in 7:
+        print(key)
+    raise "expected TypeError"
+except TypeError as message:
+    if message != "Can only iterate over a table, got number":
+        raise message
+
+try:
+    for local index in range(0, 2.5):
+        print(index)
+    raise "expected ValueError"
+except ValueError as message:
+    if message != "range stop must be a whole number, got 2.5":
+        raise message
+
+try:
+    try:
+        raise "host-facing message"
+    except RuntimeError:
+        raise
+except RuntimeError as message:
+    if message != "host-facing message":
+        raise message
+
+print("error messages passed")

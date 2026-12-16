@@ -29,6 +29,11 @@ if lives &gt; 0:
 else:
     print("Game over")</code></pre></section>
 <aside class="note"><h2>What to know</h2><p>Only <code>None</code> and <code>False</code> count as false. The <code>else</code> header lines up with <code>if</code>.</p></aside>
+<section id="noop"><h2><code>noop</code></h2><p>Use <code>noop</code> on its own line when a block has nothing to do. Execution continues normally after it. <code>noop</code> is a reserved keyword.</p><pre><code>local debug = False
+if debug:
+    print("Debug mode")
+else:
+    noop</code></pre></section>
 <p class="guide-link">See also <a href="../reference/comparison.html"><code>==, !=, &lt;, &lt;=, &gt;, &gt;=</code></a>, <a href="../reference/logic.html"><code>not / and / or</code></a>, <a href="../reference/indentation.html"><code>Indentation</code></a>.</p>
 <p class="guide-link"><a href="../conditions.html">Conditions guide</a></p>
 <nav class="neighbors" aria-label="Adjacent reference entries"><span>Previous <a href="del.html"><code>del</code></a></span><span>Next <a href="comparison.html"><code>==, !=, &lt;, &lt;=, &gt;, &gt;=</code></a></span></nav>

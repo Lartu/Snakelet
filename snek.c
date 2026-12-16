@@ -668,15 +668,31 @@ static snakelet_status register_snek(snakelet_vm *vm, struct invocation *invocat
     return status;
 }
 
-static void report_error(const snakelet_error *error, const char *source)
+static const char *error_kind(snakelet_status status)
+{
+    switch (status) {
+    case SNAKELET_SYNTAX_ERROR: return "SyntaxError";
+    case SNAKELET_NAME_ERROR: return "NameError";
+    case SNAKELET_TYPE_ERROR: return "TypeError";
+    case SNAKELET_VALUE_ERROR: return "ValueError";
+    case SNAKELET_KEY_ERROR: return "KeyError";
+    case SNAKELET_ZERO_DIVISION_ERROR: return "ZeroDivisionError";
+    case SNAKELET_RUNTIME_ERROR: return "RuntimeError";
+    case SNAKELET_OUT_OF_MEMORY: return "OutOfMemory";
+    default: return "Error";
+    }
+}
+
+static void report_error(snakelet_status status, const snakelet_error *error, const char *source)
 {
     fflush(stdout);
     if (error->source[0])
         source = error->source;
     if (error->line)
-        fprintf(stderr, "%s:%lu: %s\n", source, (unsigned long)error->line, error->message);
+        fprintf(stderr, "%s:%lu: %s: %s\n", source, (unsigned long)error->line,
+                error_kind(status), error->message);
     else
-        fprintf(stderr, "%s: %s\n", source, error->message);
+        fprintf(stderr, "%s: %s: %s\n", source, error_kind(status), error->message);
 }
 
 static int run_file(snakelet_vm *vm, struct invocation *invocation)
@@ -716,7 +732,7 @@ static int run_file(snakelet_vm *vm, struct invocation *invocation)
     status = snakelet_eval_named(vm, name, input.bytes ? input.bytes : "", input.length, &error);
     free(input.bytes);
     if (status != SNAKELET_OK) {
-        report_error(&error, name);
+        report_error(status, &error, name);
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
@@ -751,8 +767,9 @@ static int continues_block(const char *line, size_t length)
 static void eval_entry(snakelet_vm *vm, struct input *entry)
 {
     snakelet_error error;
-    if (snakelet_eval_interactive(vm, entry->bytes, entry->length, &error) != SNAKELET_OK)
-        report_error(&error, "<stdin>");
+    snakelet_status status = snakelet_eval_interactive(vm, entry->bytes, entry->length, &error);
+    if (status != SNAKELET_OK)
+        report_error(status, &error, "<stdin>");
     entry->length = 0;
 }
 

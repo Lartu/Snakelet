@@ -203,6 +203,19 @@ loop leaves the snapshot intact. Reading a deleted entry by its key
 raises `KeyError`. A collection expression that returns a value other
 than a table raises `TypeError`.
 
+### Empty blocks
+
+Use `noop` as a standalone statement when a block has nothing to do.
+Execution continues normally after it. `noop` is a reserved keyword.
+
+```text
+local debug = False
+if debug:
+    print("Debug mode")
+else:
+    noop
+```
+
 ## Functions
 
 ```text
@@ -347,6 +360,16 @@ Use `raise "message"` to raise a `RuntimeError`. A bare `raise` inside a
 handler passes that error on. Out-of-memory failures go straight to the
 host. An uncaught error goes to the host with its kind, message, and
 source line when available.
+
+The command-line runner prints the file, line, error kind, and message.
+For example, a read of a missing key can print the following.
+
+```text
+settings.sn:4: KeyError: Table has no key 'volume'
+```
+
+Use the error kind in an `except` clause. The message is meant for display
+and can change between versions.
 
 A syntax error in the main script prevents it from starting. When
 `using` encounters invalid syntax in a module, it raises `SyntaxError`

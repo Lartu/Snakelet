@@ -1,0 +1,24 @@
+noop
+
+def finish():
+    if True:
+        noop # A block can consist of one noop.
+    else:
+        raise "wrong branch"
+    for local index in range(0, 3):
+        noop
+    try:
+        return 7
+    finally:
+        noop
+
+if finish() != 7:
+    raise "noop interrupted execution"
+
+def empty():
+    noop
+
+if empty() != None:
+    raise "expected the usual implicit return"
+
+print("noop passed")

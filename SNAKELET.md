@@ -70,6 +70,7 @@ print(numbers[len(numbers) - 1])  # 98
   `for local key in table` visits the keys present when the loop starts,
   in unspecified order. Use `table[key]` to read the corresponding value.
   `while` checks its condition before each iteration.
+  Use `noop` on its own line to fill an otherwise empty block.
 - **Functions.** `def` defines a function. `return expression` returns one
   value, and reaching the end returns `None`. Calls work inside expressions
   and take commas between arguments. Trailing parameters can have defaults.
