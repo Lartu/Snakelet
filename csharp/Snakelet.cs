@@ -1385,7 +1385,7 @@ namespace Snakelet
                 }
                 if (Match("finally")) stmt.Alternate = Block();
                 if (stmt.Handlers.Count == 0 && stmt.Alternate == null)
-                    throw Syntax(stmt.Line, "try needs except or finally");
+                    stmt.Handlers.Add(new Handler());
                 return stmt;
             }
 

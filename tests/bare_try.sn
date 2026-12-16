@@ -1,0 +1,45 @@
+local progress = 0
+try:
+    progress = 1
+    raise "ignored"
+    progress = 2
+if progress != 1:
+    raise "expected a bare try to stop at the error and keep earlier changes"
+
+try:
+    del [][0]
+try:
+    progress = 3
+if progress != 3:
+    raise "expected a successful bare try to run its body"
+
+def result():
+    try:
+        return 7
+    return 0
+if result() != 7:
+    raise "expected return to leave the function"
+
+local handled = False
+try:
+    try:
+        raise "propagate me"
+    finally:
+        progress = 4
+except RuntimeError as message:
+    handled = message == "propagate me"
+if not handled or progress != 4:
+    raise "expected finally-only try to clean up and propagate the error"
+
+handled = False
+try:
+    try:
+        raise "no matching handler"
+    except KeyError:
+        raise "wrong handler"
+except RuntimeError as message:
+    handled = message == "no matching handler"
+if not handled:
+    raise "expected an unmatched error to propagate"
+
+print("bare try passed")

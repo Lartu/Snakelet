@@ -1335,6 +1335,7 @@ static void sk_parse_attempt(sk_parser *p, sk_stmt *stmt)
 {
     sk_handler **tail = &stmt->as.attempt.handlers;
     sk_handler *handler;
+    sk_text anonymous = {NULL, 0, NULL};
     int catches_all = 0;
     stmt->as.attempt.body = sk_parse_block(p);
     *tail = NULL;
@@ -1342,9 +1343,7 @@ static void sk_parse_attempt(sk_parser *p, sk_stmt *stmt)
         if (catches_all)
             sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, p->token.line, "A bare except must come last");
         handler = (sk_handler *)sk_parse_alloc(p, sizeof(*handler), p->token.line);
-        handler->name.owner = NULL;
-        handler->name.bytes = NULL;
-        handler->name.length = 0;
+        handler->name = anonymous;
         handler->next = NULL;
         catches_all = p->token.kind == SK_COLON;
         handler->kind = catches_all ? SNAKELET_OK :
@@ -1358,8 +1357,14 @@ static void sk_parse_attempt(sk_parser *p, sk_stmt *stmt)
         tail = &handler->next;
     }
     stmt->as.attempt.cleanup = sk_accept(p, SK_FINALLY) ? sk_parse_block(p) : NULL;
-    if (!stmt->as.attempt.handlers && !stmt->as.attempt.cleanup)
-        sk_fail(p->vm, SNAKELET_SYNTAX_ERROR, stmt->line, "try needs except or finally");
+    if (!stmt->as.attempt.handlers && !stmt->as.attempt.cleanup) {
+        handler = (sk_handler *)sk_parse_alloc(p, sizeof(*handler), stmt->line);
+        handler->kind = SNAKELET_OK;
+        handler->name = anonymous;
+        handler->body = NULL;
+        handler->next = NULL;
+        stmt->as.attempt.handlers = handler;
+    }
 }
 
 static sk_stmt *sk_parse_statement(sk_parser *p)

@@ -20,6 +20,7 @@
 <h1><code>try / except / finally</code></h1>
 <p class="lead">Handle an expected error and run cleanup.</p>
 <section><h2>Syntax</h2><pre><code>try:
+    statement</code></pre><p>Add <code>except</code> to handle specific errors or <code>finally</code> to run cleanup. You can use either clause or both.</p><pre><code>try:
     statement
 except ErrorKind as message:
     statement
@@ -31,7 +32,7 @@ except ValueError:
     print("Using the default volume.")
 finally:
     print("Settings checked.")</code></pre></section>
-<aside class="note"><h2>What to know</h2><p>Use at least one except or finally block. The first matching except runs. A bare except catches any script error and goes last. A return or error from finally replaces a pending return or error. Allocation failures go straight to the host.</p></aside>
+<aside class="note"><h2>What to know</h2><p>A <code>try</code> without <code>except</code> or <code>finally</code> behaves as if it had a bare <code>except</code> block containing only <code>noop</code>. On a catchable error, execution resumes after the block.</p><p>The first matching <code>except</code> runs. A bare <code>except:</code> catches any script error and goes last. A <code>try</code> with only <code>finally</code> propagates errors after cleanup completes normally. A return or error from <code>finally</code> replaces a pending return or error. Allocation failures go straight to the host.</p></aside>
 <section>
 <h2>Scope and errors during import</h2>
 <p>Each body is its own block. Declare a local before <code>try</code> if a handler or cleanup block needs it. Effects from statements that ran before an error still take effect.</p>

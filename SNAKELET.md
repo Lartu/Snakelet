@@ -154,8 +154,10 @@ def load_sprite(sprites, name):
         print("Finished looking up ", name)
 ```
 
-`try` needs an `except` block, a `finally` block, or both. An
-`except KeyError:` handles that kind of error from the `try` body. You
+`except` and `finally` are optional. A `try` with neither discards any
+catchable error and resumes after the block, like a bare `except` containing
+only `noop`.
+An `except KeyError:` handles that kind of error from the `try` body. You
 can write more than one `except` block. The first matching one runs.
 A bare `except:` catches any of the errors below and goes last. Write
 `except KeyError as error:` to give the error message a local name

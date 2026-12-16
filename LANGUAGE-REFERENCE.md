@@ -334,12 +334,17 @@ finally:
     print("Settings checked.")
 ```
 
-`try` takes one or more `except` blocks, a `finally` block, or both. The
-first handler matching the error kind runs. A bare `except:` catches any
-script error and goes last. `as name` binds the message string for that
+`except` and `finally` are optional. A `try` with neither behaves as if
+it had a bare `except` block containing only `noop`. If a catchable error
+occurs, the rest of the block is skipped and execution resumes after the
+`try`.
+
+The first explicit handler matching the error kind runs. A bare `except:`
+catches any script error and goes last. `as name` binds the message string for that
 handler. `finally` runs when the protected body or handler leaves,
 including on return and when an error propagates. A return or error from
-`finally` takes the place of a pending return or error.
+`finally` takes the place of a pending return or error. A `try` with only
+`finally` propagates errors after cleanup completes normally.
 
 Each body is its own block. A `local` declared inside the `try` body
 is out of scope in `except` and `finally`. Declare it before `try`
